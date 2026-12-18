@@ -1,0 +1,25 @@
+{
+  "name": "N DROP — Daily News & Notes",
+  "short_name": "N DROP",
+  "description": "Personalized daily news and Study Spark notes organized by day and topic.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#eee3d1",
+  "theme_color": "#760000",
+  "icons": [
+    {
+      "src": "/static/icons/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/static/icons/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

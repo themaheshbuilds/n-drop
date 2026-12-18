@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 from datetime import date, datetime
 from pathlib import Path
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_from_directory
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -256,6 +256,35 @@ def fetch_single_entry(entry_id: str):
             (entry_id,),
         ).fetchone()
     return row_to_entry(r) if r else None
+
+
+@app.route("/manifest.webmanifest")
+def manifest():
+    return send_from_directory(
+        str(BASE_DIR / "static"),
+        "manifest.webmanifest",
+        mimetype="application/manifest+json",
+    )
+
+
+@app.route("/sw.js")
+def service_worker():
+    resp = send_from_directory(
+        str(BASE_DIR / "static"),
+        "sw.js",
+        mimetype="application/javascript",
+    )
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory(
+        str(BASE_DIR / "static" / "icons"),
+        "app-icon-192.png",
+        mimetype="image/png",
+    )
 
 
 @app.route("/")
