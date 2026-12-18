@@ -12,6 +12,8 @@ let entries = [];
 let schedule = { date: getTodayISO(), Morning: false, Evening: false };
 let activeTopic = "all";
 let searchQuery = "";
+let apiError = "";
+let isEphemeralStorage = false;
 
 const notesFeedEl = document.getElementById("notesFeed");
 const searchInputEl = document.getElementById("searchInput");
@@ -36,10 +38,22 @@ const batchRowsEl = document.getElementById("batchRows");
 const addRowBtn = document.getElementById("addRowBtn");
 
 async function fetchInitialData() {
-  const res = await fetch("/api/entries");
-  const data = await res.json();
-  entries = data.entries || [];
-  schedule = data.schedule || schedule;
+  try {
+    const res = await fetch("/api/entries", { cache: "no-store" });
+    const data = await res.json();
+    isEphemeralStorage = Boolean(data.ephemeral);
+    if (!res.ok) {
+      apiError = data.error || `Failed to load entries (HTTP ${res.status}).`;
+      entries = [];
+    } else {
+      apiError = "";
+      entries = data.entries || [];
+      schedule = data.schedule || schedule;
+    }
+  } catch (err) {
+    apiError = err.message || "Network error while loading entries.";
+    entries = [];
+  }
   renderSchedule();
   renderFeed();
 }
@@ -89,8 +103,29 @@ function renderFeed() {
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
 
+  notesFeedEl.innerHTML = "";
+
+  if (apiError) {
+    const errBanner = document.createElement("div");
+    errBanner.className = "status-banner status-error";
+    errBanner.textContent = apiError;
+    notesFeedEl.appendChild(errBanner);
+    return;
+  }
+
+  if (isEphemeralStorage) {
+    const warnBanner = document.createElement("div");
+    warnBanner.className = "status-banner status-warn";
+    warnBanner.textContent =
+      "Temporary serverless storage active: set SUPABASE_URL and SUPABASE_KEY in Vercel Environment Variables and redeploy to persist entries across refreshes.";
+    notesFeedEl.appendChild(warnBanner);
+  }
+
   if (filtered.length === 0) {
-    notesFeedEl.innerHTML = `<div class="empty-state">No entries yet.</div>`;
+    const emptyEl = document.createElement("div");
+    emptyEl.className = "empty-state";
+    emptyEl.textContent = "No entries yet.";
+    notesFeedEl.appendChild(emptyEl);
     return;
   }
 
@@ -102,7 +137,6 @@ function renderFeed() {
     byTopic.get(entry.topic).push(entry);
   }
 
-  notesFeedEl.innerHTML = "";
   for (const [date, topicMap] of byDay.entries()) {
     const daySection = document.createElement("section");
     daySection.className = "day-section";
@@ -404,15 +438,26 @@ addNewsForm.addEventListener("submit", async (e) => {
     return;
   }
 
-  const res = await fetch("/api/entries", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items: newEntries }),
-  });
-  const data = await res.json();
-  entries = data.entries || entries;
-  closeModal();
-  renderFeed();
+  try {
+    const res = await fetch("/api/entries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: newEntries }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      gateHint.textContent = data.error || `Save failed (HTTP ${res.status}).`;
+      gateHint.classList.add("error");
+      return;
+    }
+    entries = data.entries || entries;
+    apiError = "";
+    closeModal();
+    renderFeed();
+  } catch (err) {
+    gateHint.textContent = err.message || "Network error while saving.";
+    gateHint.classList.add("error");
+  }
 });
 
 fetchInitialData();
