@@ -80,7 +80,8 @@ function renderFeed() {
       return (
         entry.title.toLowerCase().includes(q) ||
         entry.topic.toLowerCase().includes(q) ||
-        (entry.description && entry.description.toLowerCase().includes(q))
+        (entry.description && entry.description.toLowerCase().includes(q)) ||
+        (entry.details && entry.details.toLowerCase().includes(q))
       );
     })
     .sort((a, b) => {
@@ -139,17 +140,24 @@ function renderFeed() {
       listEl.className = "topic-list";
 
       for (const item of items) {
+        const detailUrl = `/entry/${encodeURIComponent(item.id)}`;
+
         const li = document.createElement("li");
-        li.className = "entry-item";
+        li.className = "entry-item entry-clickable";
 
         const main = document.createElement("div");
         main.className = "entry-main";
+        main.addEventListener("click", (e) => {
+          if (e.target.closest("a")) return;
+          window.location.href = detailUrl;
+        });
 
         const top = document.createElement("div");
         top.className = "entry-top";
 
-        const nameEl = document.createElement("span");
-        nameEl.className = "entry-name";
+        const nameEl = document.createElement("a");
+        nameEl.className = "entry-name entry-title-link";
+        nameEl.href = detailUrl;
         nameEl.textContent = item.title;
 
         const slotEl = document.createElement("span");
@@ -257,13 +265,18 @@ function createBatchRow() {
   descInput.placeholder = "Brief summary";
   descInput.autocomplete = "off";
 
+  const detailsInput = document.createElement("textarea");
+  detailsInput.className = "input row-details";
+  detailsInput.rows = 2;
+  detailsInput.placeholder = "Full details / notes (optional)";
+
   const linkInput = document.createElement("input");
   linkInput.type = "url";
   linkInput.className = "input row-link";
   linkInput.placeholder = "Link (optional)";
   linkInput.autocomplete = "off";
 
-  row.append(top, descInput, linkInput);
+  row.append(top, descInput, detailsInput, linkInput);
   return row;
 }
 
@@ -377,6 +390,7 @@ addNewsForm.addEventListener("submit", async (e) => {
       title,
       topic: row.querySelector(".row-topic").value,
       description: row.querySelector(".row-desc").value.trim(),
+      details: row.querySelector(".row-details").value.trim(),
       link: row.querySelector(".row-link").value.trim(),
       date,
       slot,

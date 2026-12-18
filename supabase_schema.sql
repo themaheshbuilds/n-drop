@@ -5,11 +5,14 @@ create table if not exists public.entries (
   title text not null,
   topic text not null default 'General',
   description text default '',
+  details text default '',
   link text default '',
   date text not null,
   slot text not null default 'Morning',
   created_at bigint not null default 0
 );
+
+alter table public.entries add column if not exists details text default '';
 
 create table if not exists public.schedule (
   date text primary key,

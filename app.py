@@ -91,6 +91,7 @@ def get_all_entries_and_schedule():
                 "title": r["title"],
                 "topic": r.get("topic", "General"),
                 "description": r.get("description", ""),
+                "details": r.get("details", ""),
                 "link": r.get("link", ""),
                 "date": r["date"],
                 "slot": r.get("slot", "Morning"),
@@ -114,6 +115,36 @@ def get_all_entries_and_schedule():
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/entry/<entry_id>")
+def entry_detail(entry_id: str):
+    entries, _ = get_all_entries_and_schedule()
+    entry = next((e for e in entries if e.get("id") == entry_id), None)
+    if entry is None:
+        return render_template("detail.html", entry=None, formatted_date="", formatted_created=""), 404
+
+    try:
+        parsed_date = datetime.strptime(entry.get("date", ""), "%Y-%m-%d")
+        formatted_date = parsed_date.strftime("%b %d, %Y")
+    except Exception:
+        formatted_date = entry.get("date", "")
+
+    created_ms = entry.get("createdAt") or 0
+    if created_ms:
+        try:
+            formatted_created = datetime.fromtimestamp(created_ms / 1000).strftime("%b %d, %Y · %I:%M %p")
+        except Exception:
+            formatted_created = ""
+    else:
+        formatted_created = ""
+
+    return render_template(
+        "detail.html",
+        entry=entry,
+        formatted_date=formatted_date,
+        formatted_created=formatted_created,
+    )
 
 
 @app.route("/api/entries", methods=["GET"])
@@ -140,6 +171,7 @@ def add_entries():
                 "title": title,
                 "topic": item.get("topic") or "General",
                 "description": (item.get("description") or "").strip(),
+                "details": (item.get("details") or "").strip(),
                 "link": (item.get("link") or "").strip(),
                 "date": item.get("date") or today_iso(),
                 "slot": item.get("slot") or "Morning",
@@ -160,6 +192,7 @@ def add_entries():
             "title": title,
             "topic": item.get("topic") or "General",
             "description": (item.get("description") or "").strip(),
+            "details": (item.get("details") or "").strip(),
             "link": (item.get("link") or "").strip(),
             "date": item.get("date") or today_iso(),
             "slot": item.get("slot") or "Morning",

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% if entry %}{{ entry.title }} — N DROP{% else %}Not Found — N DROP{% endif %}</title>
+  <link rel="stylesheet" href="https://use.typekit.net/wbo7wij.css" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+</head>
+<body>
+  <aside class="rail-nav" aria-label="Primary rail">
+    <a href="/" class="rail-brand rail-brand-link" aria-label="N DROP Home">
+      <svg class="rail-icon" width="22" height="22" viewBox="-2 -2 48 48" fill="none">
+        <path stroke="currentColor" d="M22 4.422 16.5 16.502l-12.078 5.5L16.5 27.496l5.5 12.082 5.5 -12.082L39.578 22 27.5 16.5z" stroke-width="4" />
+      </svg>
+      <span class="rail-wordmark">N DROP</span>
+    </a>
+
+    <a href="/" class="rail-plus-btn" aria-label="Back to feed" title="Back to feed">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M19 12H5M11 6L5 12L11 18" />
+      </svg>
+    </a>
+
+    <div class="rail-vertical-tag">ENTRY DETAIL</div>
+  </aside>
+
+  <div class="main-canvas">
+    {% if entry %}
+      <header class="hero-band">
+        <div class="hero-inner">
+          <div class="hero-headline-col">
+            <div class="detail-eyebrow">{{ entry.topic }} · {{ formatted_date }} · {{ entry.slot }}</div>
+            <h1 class="display-title detail-display-title">{{ entry.title }}</h1>
+          </div>
+        </div>
+      </header>
+
+      <section class="stories-band detail-band">
+        <div class="detail-topbar">
+          <a href="/" class="detail-back-link">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M19 12H5M11 6L5 12L11 18" />
+            </svg>
+            <span>BACK TO ALL ENTRIES</span>
+          </a>
+        </div>
+
+        <div class="detail-grid">
+          <article class="detail-main-card">
+            <div class="topic-header">SUMMARY &amp; INFORMATION</div>
+            <div class="detail-body">
+              {% if entry.description %}
+                <p class="detail-lead">{{ entry.description }}</p>
+              {% else %}
+                <p class="detail-lead detail-muted">No brief summary provided.</p>
+              {% endif %}
+
+              {% if entry.details %}
+                <div class="detail-notes-block">
+                  <div class="detail-section-label">FULL NOTES</div>
+                  <p class="detail-notes-text">{{ entry.details }}</p>
+                </div>
+              {% endif %}
+
+              {% if entry.link %}
+                <div class="detail-notes-block">
+                  <div class="detail-section-label">SOURCE LINK</div>
+                  <a class="entry-link detail-source-link" href="{{ entry.link }}" target="_blank" rel="noopener noreferrer">
+                    <span>{{ entry.link }}</span>
+                    <svg width="13" height="13" viewBox="-2 -2 48 48" fill="none">
+                      <path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" />
+                    </svg>
+                  </a>
+                </div>
+              {% endif %}
+            </div>
+          </article>
+
+          <aside class="detail-meta-card">
+            <div class="topic-header">METADATA</div>
+            <dl class="meta-list">
+              <div class="meta-row">
+                <dt>TOPIC</dt>
+                <dd>{{ entry.topic }}</dd>
+              </div>
+              <div class="meta-row">
+                <dt>DATE</dt>
+                <dd>{{ formatted_date or entry.date }}</dd>
+              </div>
+              <div class="meta-row">
+                <dt>TIME SLOT</dt>
+                <dd>{{ entry.slot }}</dd>
+              </div>
+              {% if formatted_created %}
+              <div class="meta-row">
+                <dt>LOGGED</dt>
+                <dd>{{ formatted_created }}</dd>
+              </div>
+              {% endif %}
+            </dl>
+          </aside>
+        </div>
+      </section>
+    {% else %}
+      <header class="hero-band">
+        <div class="hero-inner">
+          <div class="hero-headline-col">
+            <h1 class="display-title">NOT FOUND</h1>
+          </div>
+          <div class="hero-meta-col">
+            <p class="editorial-subhead">This entry does not exist or has been removed.</p>
+          </div>
+        </div>
+      </header>
+
+      <section class="stories-band detail-band">
+        <div class="detail-topbar">
+          <a href="/" class="detail-back-link">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M19 12H5M11 6L5 12L11 18" />
+            </svg>
+            <span>BACK TO ALL ENTRIES</span>
+          </a>
+        </div>
+      </section>
+    {% endif %}
+
+    <footer class="site-footer">
+      <div class="footer-wordmark">N DROP</div>
+      <div class="footer-meta">DAILY NEWS &amp; NOTES ARCHIVE</div>
+    </footer>
+  </div>
+</body>
+</html>
