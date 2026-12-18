@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sqlite3
 import tempfile
 import time
@@ -92,12 +93,18 @@ def is_older_than_3_months(iso_date: str) -> bool:
         return False
 
 
-def supabase_request(method: str, path: str, body=None):
+class SupabaseError(RuntimeError):
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def supabase_request(method: str, path: str, body=None, prefer: str = "return=representation"):
     url = f"{SUPABASE_URL}/rest/v1/{path}"
     headers = {
         "apikey": SUPABASE_KEY,
         "Content-Type": "application/json",
-        "Prefer": "return=representation",
+        "Prefer": prefer,
     }
     # Legacy Supabase JWT keys require Authorization Bearer; sb_publishable_/sb_secret_ keys must use apikey only.
     if SUPABASE_KEY.startswith("eyJ"):
@@ -105,12 +112,12 @@ def supabase_request(method: str, path: str, body=None):
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=15) as resp:
             raw = resp.read().decode("utf-8")
             return json.loads(raw) if raw else []
     except urllib.error.HTTPError as err:
         err_body = err.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Supabase HTTP {err.code}: {err_body}") from err
+        raise SupabaseError(err.code, f"Supabase HTTP {err.code}: {err_body}") from err
 
 
 def init_db(conn: sqlite3.Connection) -> None:
@@ -322,9 +329,37 @@ def get_entries():
         return jsonify({"error": str(exc), "entries": [], "schedule": {"date": today_iso(), "Morning": False, "Evening": False}}), 502
 
 
+def safe_int_ts(val, fallback: int) -> int:
+    if val is None or val == "":
+        return fallback
+    try:
+        return int(float(val))
+    except (ValueError, TypeError):
+        return fallback
+
+
+def parse_incoming_payload():
+    payload = request.get_json(force=True, silent=True)
+    if payload is None:
+        raw = request.get_data(as_text=True).strip()
+        if raw:
+            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+            try:
+                payload = json.loads(raw)
+            except Exception:
+                payload = None
+    if isinstance(payload, str):
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", payload.strip(), flags=re.IGNORECASE).strip()
+        try:
+            payload = json.loads(cleaned)
+        except Exception:
+            payload = None
+    return payload
+
+
 @app.route("/api/entries", methods=["POST"])
 def add_entries():
-    payload = request.get_json(silent=True)
+    payload = parse_incoming_payload()
     if isinstance(payload, list):
         items = payload
     elif isinstance(payload, dict):
@@ -358,14 +393,19 @@ def add_entries():
                     "link": str(item.get("link") or item.get("url") or "").strip(),
                     "date": str(item.get("date") or today_iso()).strip() or today_iso(),
                     "slot": str(item.get("slot") or "Daily").strip() or "Daily",
-                    "created_at": int(item.get("createdAt") or item.get("created_at") or (now_ms + idx)),
+                    "created_at": safe_int_ts(item.get("createdAt") or item.get("created_at"), now_ms + idx),
                 }
                 if subtopic:
                     row_obj["subtopic"] = subtopic
                 rows_to_insert.append(row_obj)
             if not rows_to_insert:
                 return jsonify({"error": "Each item requires a title."}), 400
-            supabase_request("POST", "entries", rows_to_insert)
+            supabase_request(
+                "POST",
+                "entries?on_conflict=id",
+                rows_to_insert,
+                prefer="resolution=merge-duplicates,return=representation",
+            )
             entries, _ = fetch_entries_and_schedule()
             return jsonify({"entries": entries}), 201
 
@@ -392,7 +432,7 @@ def add_entries():
                     str(item.get("link") or item.get("url") or "").strip(),
                     str(item.get("date") or today_iso()).strip() or today_iso(),
                     str(item.get("slot") or "Daily").strip() or "Daily",
-                    int(item.get("createdAt") or item.get("created_at") or (now_ms + idx)),
+                    safe_int_ts(item.get("createdAt") or item.get("created_at"), now_ms + idx),
                 )
             )
 
@@ -411,7 +451,11 @@ def add_entries():
 
         entries, _ = fetch_entries_and_schedule()
         return jsonify({"entries": entries}), 201
+    except SupabaseError as exc:
+        print(f"Supabase POST /api/entries failed: {exc}", flush=True)
+        return jsonify({"error": str(exc)}), exc.status_code
     except Exception as exc:
+        print(f"POST /api/entries failed: {exc}", flush=True)
         return jsonify({"error": str(exc)}), 502
 
 
