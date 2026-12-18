@@ -47,10 +47,16 @@ const batchRowsEl = document.getElementById("batchRows");
 const addRowBtn = document.getElementById("addRowBtn");
 
 async function fetchInitialData() {
-  const res = await fetch("/api/entries");
-  const data = await res.json();
-  entries = data.entries || [];
-  schedule = data.schedule || schedule;
+  try {
+    const res = await fetch("/api/entries", { cache: "no-store" });
+    const data = await res.json();
+    if (res.ok) {
+      entries = data.entries || [];
+      schedule = data.schedule || schedule;
+    }
+  } catch {
+    // Keep current state if fetch fails transiently
+  }
   renderSchedule();
   renderFeed();
 }
@@ -576,6 +582,17 @@ addNewsForm.addEventListener("submit", async (e) => {
     body: JSON.stringify({ items: newEntries }),
   });
   const data = await res.json();
+  if (!res.ok) {
+    const msg = data.error || `Save failed (HTTP ${res.status}).`;
+    if (activeMode === "json") {
+      jsonErrorEl.textContent = msg;
+      jsonErrorEl.classList.remove("hidden");
+    } else {
+      gateHint.textContent = msg;
+      gateHint.classList.add("error");
+    }
+    return;
+  }
   entries = data.entries || entries;
   closeModal();
   renderFeed();
