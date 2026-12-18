@@ -1,9 +1,10 @@
-const CACHE_NAME = "ndrop-shell-v1";
+const CACHE_NAME = "ndrop-shell-v2";
 const SHELL_ASSETS = [
   "/static/styles.css",
   "/static/app.js",
   "/static/icons/app-icon-192.png",
   "/static/icons/app-icon-512.png",
+  "/static/icons/n-drop-banner.png",
   "/manifest.webmanifest",
 ];
 

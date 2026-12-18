@@ -92,6 +92,13 @@ input[type="search"]::-webkit-search-cancel-button {
   gap: 8px;
 }
 
+.rail-emblem-img {
+  width: 44px;
+  height: 44px;
+  display: block;
+  object-fit: contain;
+}
+
 .rail-icon {
   color: var(--aths-special);
   display: block;
@@ -189,6 +196,26 @@ input[type="search"]::-webkit-search-cancel-button {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 28px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hero-logo-banner {
+  height: clamp(64px, 8.5vw, 108px);
+  width: auto;
+  max-width: 100%;
+  display: block;
+  object-fit: contain;
 }
 
 .display-title {
@@ -1214,6 +1241,10 @@ input[type="search"]::-webkit-search-cancel-button {
   .rail-brand {
     flex-direction: row;
     gap: 10px;
+  }
+  .rail-emblem-img {
+    width: 36px;
+    height: 36px;
   }
   .rail-wordmark {
     font-size: 1.1rem;

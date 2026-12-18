@@ -1,3 +1,5 @@
+![N DROP](static/icons/n-drop-banner.png)
+
 # n-drop
 
 **N DROP** — A Flask web application for logging and reading daily personalized news, backed by **Supabase** online and **SQLite** (`ndrop.db`) locally.
