@@ -490,26 +490,6 @@ input[type="search"]::-webkit-search-cancel-button {
   color: var(--black);
 }
 
-.status-banner {
-  padding: 14px 18px;
-  border: 1px solid var(--black);
-  font-size: 0.92rem;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.status-warn {
-  background: var(--flamingo);
-  color: var(--black);
-  border-color: var(--japanese-maple);
-}
-
-.status-error {
-  background: var(--thunderbird);
-  color: var(--aths-special);
-  border-color: var(--black);
-}
-
 /* Band 3: Monument Dark Footer (#020202 / #eee3d1) */
 .site-footer {
   background: var(--black);
