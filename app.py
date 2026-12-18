@@ -1,4 +1,8 @@
+import json
+import os
 import sqlite3
+import urllib.parse
+import urllib.request
 from datetime import date, datetime
 from pathlib import Path
 from flask import Flask, jsonify, render_template, request
@@ -7,6 +11,13 @@ app = Flask(__name__)
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 DB_FILE = Path(__file__).parent / "ndrop.db"
+
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
+SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
+
+
+def use_supabase() -> bool:
+    return bool(SUPABASE_URL and SUPABASE_KEY)
 
 
 @app.after_request
@@ -26,6 +37,21 @@ def is_older_than_3_months(iso_date: str) -> bool:
         return (date.today() - entry_date).days >= 90
     except Exception:
         return False
+
+
+def supabase_request(method: str, path: str, body=None):
+    url = f"{SUPABASE_URL}/rest/v1/{path}"
+    headers = {
+        "apikey": SUPABASE_KEY,
+        "Authorization": f"Bearer {SUPABASE_KEY}",
+        "Content-Type": "application/json",
+        "Prefer": "return=representation",
+    }
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        raw = resp.read().decode("utf-8")
+        return json.loads(raw) if raw else []
 
 
 def get_db() -> sqlite3.Connection:
@@ -62,28 +88,51 @@ def init_db() -> None:
         )
 
 
+def get_col(row, key: str, default=""):
+    if isinstance(row, dict):
+        val = row.get(key)
+        return default if val is None else val
+    val = row[key]
+    return default if val is None else val
+
+
+def row_to_entry(r) -> dict:
+    return {
+        "id": get_col(r, "id"),
+        "title": get_col(r, "title"),
+        "topic": get_col(r, "topic", "General") or "General",
+        "description": get_col(r, "description", ""),
+        "details": get_col(r, "details", ""),
+        "link": get_col(r, "link", ""),
+        "date": get_col(r, "date"),
+        "slot": get_col(r, "slot", "Morning") or "Morning",
+        "createdAt": get_col(r, "created_at", 0) or 0,
+    }
+
+
 def fetch_entries_and_schedule():
     today = today_iso()
+    if use_supabase():
+        rows = supabase_request("GET", "entries?select=*&order=date.desc,created_at.desc")
+        entries = [row_to_entry(r) for r in rows]
+        sched_rows = supabase_request("GET", f"schedule?date=eq.{urllib.parse.quote(today)}&select=*")
+        if sched_rows:
+            s = sched_rows[0]
+            schedule = {
+                "date": today,
+                "Morning": bool(s.get("morning")),
+                "Evening": bool(s.get("evening")),
+            }
+        else:
+            schedule = {"date": today, "Morning": False, "Evening": False}
+        return entries, schedule
+
     with get_db() as conn:
         rows = conn.execute(
             "SELECT id, title, topic, description, details, link, date, slot, created_at "
             "FROM entries ORDER BY date DESC, created_at DESC"
         ).fetchall()
-        entries = [
-            {
-                "id": r["id"],
-                "title": r["title"],
-                "topic": r["topic"],
-                "description": r["description"],
-                "details": r["details"],
-                "link": r["link"],
-                "date": r["date"],
-                "slot": r["slot"],
-                "createdAt": r["created_at"],
-            }
-            for r in rows
-        ]
-
+        entries = [row_to_entry(r) for r in rows]
         sched_row = conn.execute(
             "SELECT morning, evening FROM schedule WHERE date = ?", (today,)
         ).fetchone()
@@ -95,7 +144,24 @@ def fetch_entries_and_schedule():
     return entries, schedule
 
 
-init_db()
+def fetch_single_entry(entry_id: str):
+    if use_supabase():
+        rows = supabase_request(
+            "GET", f"entries?id=eq.{urllib.parse.quote(entry_id)}&select=*"
+        )
+        return row_to_entry(rows[0]) if rows else None
+
+    with get_db() as conn:
+        r = conn.execute(
+            "SELECT id, title, topic, description, details, link, date, slot, created_at "
+            "FROM entries WHERE id = ?",
+            (entry_id,),
+        ).fetchone()
+    return row_to_entry(r) if r else None
+
+
+if not use_supabase():
+    init_db()
 
 
 @app.route("/")
@@ -105,27 +171,9 @@ def index():
 
 @app.route("/entry/<entry_id>")
 def entry_detail(entry_id: str):
-    with get_db() as conn:
-        r = conn.execute(
-            "SELECT id, title, topic, description, details, link, date, slot, created_at "
-            "FROM entries WHERE id = ?",
-            (entry_id,),
-        ).fetchone()
-
-    if r is None:
+    entry = fetch_single_entry(entry_id)
+    if entry is None:
         return render_template("detail.html", entry=None, formatted_date="", formatted_created=""), 404
-
-    entry = {
-        "id": r["id"],
-        "title": r["title"],
-        "topic": r["topic"],
-        "description": r["description"],
-        "details": r["details"],
-        "link": r["link"],
-        "date": r["date"],
-        "slot": r["slot"],
-        "createdAt": r["created_at"],
-    }
 
     try:
         parsed_date = datetime.strptime(entry["date"], "%Y-%m-%d")
@@ -153,7 +201,11 @@ def entry_detail(entry_id: str):
 @app.route("/api/entries", methods=["GET"])
 def get_entries():
     entries, schedule = fetch_entries_and_schedule()
-    return jsonify({"entries": entries, "schedule": schedule, "storage": "sqlite"})
+    return jsonify({
+        "entries": entries,
+        "schedule": schedule,
+        "storage": "supabase" if use_supabase() else "sqlite",
+    })
 
 
 @app.route("/api/entries", methods=["POST"])
@@ -162,6 +214,28 @@ def add_entries():
     items = payload.get("items", [])
     if not isinstance(items, list) or not items:
         return jsonify({"error": "No items provided"}), 400
+
+    if use_supabase():
+        rows_to_insert = []
+        for item in items:
+            title = (item.get("title") or "").strip()
+            if not title:
+                continue
+            rows_to_insert.append({
+                "id": item.get("id"),
+                "title": title,
+                "topic": item.get("topic") or "General",
+                "description": (item.get("description") or "").strip(),
+                "details": (item.get("details") or "").strip(),
+                "link": (item.get("link") or "").strip(),
+                "date": item.get("date") or today_iso(),
+                "slot": item.get("slot") or "Morning",
+                "created_at": int(item.get("createdAt") or 0),
+            })
+        if rows_to_insert:
+            supabase_request("POST", "entries", rows_to_insert)
+        entries, _ = fetch_entries_and_schedule()
+        return jsonify({"entries": entries}), 201
 
     rows_to_insert = []
     for item in items:
@@ -199,11 +273,15 @@ def add_entries():
 
 @app.route("/api/entries/<entry_id>", methods=["DELETE"])
 def delete_entry(entry_id: str):
-    with get_db() as conn:
-        row = conn.execute("SELECT date FROM entries WHERE id = ?", (entry_id,)).fetchone()
-        if row and not is_older_than_3_months(row["date"]):
-            return jsonify({"error": "Entries from the past 3 months cannot be deleted."}), 403
-        conn.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
+    target = fetch_single_entry(entry_id)
+    if target and not is_older_than_3_months(target.get("date", "")):
+        return jsonify({"error": "Entries from the past 3 months cannot be deleted."}), 403
+
+    if use_supabase():
+        supabase_request("DELETE", f"entries?id=eq.{urllib.parse.quote(entry_id)}")
+    else:
+        with get_db() as conn:
+            conn.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
 
     entries, _ = fetch_entries_and_schedule()
     return jsonify({"entries": entries})
@@ -217,6 +295,16 @@ def update_schedule():
         return jsonify({"error": "Invalid slot"}), 400
 
     today = today_iso()
+    if use_supabase():
+        _, sched = fetch_entries_and_schedule()
+        sched[slot] = not bool(sched.get(slot, False))
+        supabase_request(
+            "POST",
+            "schedule?on_conflict=date",
+            [{"date": today, "morning": sched["Morning"], "evening": sched["Evening"]}],
+        )
+        return jsonify({"schedule": sched})
+
     with get_db() as conn:
         row = conn.execute(
             "SELECT morning, evening FROM schedule WHERE date = ?", (today,)
