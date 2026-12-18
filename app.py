@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -323,75 +324,90 @@ def get_entries():
 
 @app.route("/api/entries", methods=["POST"])
 def add_entries():
-    payload = request.get_json(silent=True) or {}
-    items = payload.get("items", [])
-    if not isinstance(items, list) or not items:
+    payload = request.get_json(silent=True)
+    if isinstance(payload, list):
+        items = payload
+    elif isinstance(payload, dict):
+        items = payload.get("items") if isinstance(payload.get("items"), list) else [payload]
+    else:
+        items = []
+    if not items:
         return jsonify({"error": "No items provided"}), 400
 
+    now_ms = int(time.time() * 1000)
     try:
         if use_supabase():
             rows_to_insert = []
-            for item in items:
-                title = (item.get("title") or "").strip()
+            for idx, item in enumerate(items):
+                if not isinstance(item, dict):
+                    continue
+                title = str(item.get("title") or item.get("name") or item.get("headline") or "").strip()
                 if not title:
                     continue
                 topic, subtopic = normalize_topic_and_subtopic(
-                    item.get("topic") or "General",
-                    item.get("subtopic") or "",
+                    str(item.get("topic") or item.get("category") or "General"),
+                    str(item.get("subtopic") or item.get("sub_topic") or ""),
                 )
+                entry_id = str(item.get("id") or f"entry-{now_ms}-{idx}").strip()
                 row_obj = {
-                    "id": item.get("id"),
+                    "id": entry_id,
                     "title": title,
                     "topic": topic,
-                    "description": (item.get("description") or "").strip(),
-                    "details": (item.get("details") or "").strip(),
-                    "link": (item.get("link") or "").strip(),
-                    "date": item.get("date") or today_iso(),
-                    "slot": item.get("slot") or "Morning",
-                    "created_at": int(item.get("createdAt") or 0),
+                    "description": str(item.get("description") or item.get("summary") or "").strip(),
+                    "details": str(item.get("details") or item.get("notes") or "").strip(),
+                    "link": str(item.get("link") or item.get("url") or "").strip(),
+                    "date": str(item.get("date") or today_iso()).strip() or today_iso(),
+                    "slot": str(item.get("slot") or "Daily").strip() or "Daily",
+                    "created_at": int(item.get("createdAt") or item.get("created_at") or (now_ms + idx)),
                 }
                 if subtopic:
                     row_obj["subtopic"] = subtopic
                 rows_to_insert.append(row_obj)
-            if rows_to_insert:
-                supabase_request("POST", "entries", rows_to_insert)
+            if not rows_to_insert:
+                return jsonify({"error": "Each item requires a title."}), 400
+            supabase_request("POST", "entries", rows_to_insert)
             entries, _ = fetch_entries_and_schedule()
             return jsonify({"entries": entries}), 201
 
         rows_to_insert = []
-        for item in items:
-            title = (item.get("title") or "").strip()
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or item.get("name") or item.get("headline") or "").strip()
             if not title:
                 continue
             topic, subtopic = normalize_topic_and_subtopic(
-                item.get("topic") or "General",
-                item.get("subtopic") or "",
+                str(item.get("topic") or item.get("category") or "General"),
+                str(item.get("subtopic") or item.get("sub_topic") or ""),
             )
+            entry_id = str(item.get("id") or f"entry-{now_ms}-{idx}").strip()
             rows_to_insert.append(
                 (
-                    item.get("id"),
+                    entry_id,
                     title,
                     topic,
                     subtopic,
-                    (item.get("description") or "").strip(),
-                    (item.get("details") or "").strip(),
-                    (item.get("link") or "").strip(),
-                    item.get("date") or today_iso(),
-                    item.get("slot") or "Morning",
-                    int(item.get("createdAt") or 0),
+                    str(item.get("description") or item.get("summary") or "").strip(),
+                    str(item.get("details") or item.get("notes") or "").strip(),
+                    str(item.get("link") or item.get("url") or "").strip(),
+                    str(item.get("date") or today_iso()).strip() or today_iso(),
+                    str(item.get("slot") or "Daily").strip() or "Daily",
+                    int(item.get("createdAt") or item.get("created_at") or (now_ms + idx)),
                 )
             )
 
-        if rows_to_insert:
-            with get_db() as conn:
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO entries
-                    (id, title, topic, subtopic, description, details, link, date, slot, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    rows_to_insert,
-                )
+        if not rows_to_insert:
+            return jsonify({"error": "Each item requires a title."}), 400
+
+        with get_db() as conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO entries
+                (id, title, topic, subtopic, description, details, link, date, slot, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows_to_insert,
+            )
 
         entries, _ = fetch_entries_and_schedule()
         return jsonify({"entries": entries}), 201

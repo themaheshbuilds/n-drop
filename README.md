@@ -19,12 +19,6 @@
 1. Run `supabase_schema.sql` in your Supabase project's **SQL Editor**.
 2. Set `SUPABASE_URL` and `SUPABASE_KEY` in Vercel -> **Settings -> Environment Variables** and redeploy.
 
-## Daily Personalized News Automation (8:00 AM IST)
+## Daily Automation with UiPath Maestro
 
-`.github/workflows/daily-news.yml` runs `scripts/daily_news.py` every day at **8:00 AM IST** (`02:30 UTC`), pulling fresh feeds across AI & Machine Learning, Programming, Startups/Business, and World/Science, rewriting them into multi-paragraph plain-English stories with a **Study Spark**, and posting them automatically to N DROP.
-
-1. Get a free API key from [Google AI Studio](https://aistudio.google.com/apikey).
-2. In your GitHub repo -> **Settings -> Secrets and variables -> Actions**, add a new **Repository secret**:
-   - Name: `GEMINI_API_KEY`
-   - Value: your Google AI Studio key
-3. *(Optional)* To run it immediately without waiting for 8:00 AM IST, open **Actions -> Daily Personalized News -> Run workflow**.
+See [UIPATH_MAESTRO_SETUP.md](UIPATH_MAESTRO_SETUP.md) for the UiPath Maestro agentic orchestration flow and `POST /api/entries` JSON format (accepts `[ ... ]`, `{ "items": [ ... ] }`, or a single `{ ... }` object, with automatic `id` and `date` generation).
