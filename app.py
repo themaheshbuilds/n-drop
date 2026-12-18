@@ -279,11 +279,32 @@ def entry_detail(entry_id: str):
     else:
         formatted_created = ""
 
+    raw_details = (entry.get("details") or "").strip()
+    if raw_details:
+        blocks = [p.strip() for p in (raw_details.split("\n\n") if "\n\n" in raw_details else raw_details.splitlines()) if p.strip()]
+    else:
+        blocks = []
+
+    detail_paragraphs = []
+    study_spark = ""
+    for block in blocks:
+        upper = block.upper()
+        matched_prefix = next(
+            (pfx for pfx in ("STUDY SPARK:", "WHY STUDY THIS:", "LEARN TODAY:") if upper.startswith(pfx)),
+            None,
+        )
+        if matched_prefix:
+            study_spark = block[len(matched_prefix):].strip()
+        else:
+            detail_paragraphs.append(block)
+
     return render_template(
         "detail.html",
         entry=entry,
         formatted_date=formatted_date,
         formatted_created=formatted_created,
+        detail_paragraphs=detail_paragraphs,
+        study_spark=study_spark,
     )
 
 

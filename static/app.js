@@ -108,6 +108,15 @@ function buildEntryElement(item) {
     main.appendChild(descEl);
   }
 
+  const metaActions = document.createElement("div");
+  metaActions.className = "entry-footer-row";
+
+  const readMore = document.createElement("a");
+  readMore.className = "entry-read-cue";
+  readMore.href = detailUrl;
+  readMore.textContent = "READ STORY →";
+  metaActions.appendChild(readMore);
+
   if (item.link && item.link.trim()) {
     const linkEl = document.createElement("a");
     linkEl.className = "entry-link";
@@ -115,14 +124,16 @@ function buildEntryElement(item) {
     linkEl.target = "_blank";
     linkEl.rel = "noopener noreferrer";
     const linkText = document.createElement("span");
-    linkText.textContent = item.link.trim();
+    linkText.textContent = "SOURCE";
     linkEl.appendChild(linkText);
     linkEl.insertAdjacentHTML(
       "beforeend",
       `<svg width="12" height="12" viewBox="-2 -2 48 48" fill="none"><path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" /></svg>`
     );
-    main.appendChild(linkEl);
+    metaActions.appendChild(linkEl);
   }
+
+  main.appendChild(metaActions);
 
   li.appendChild(main);
 

@@ -56,10 +56,21 @@
                 <p class="detail-lead detail-muted">No brief summary provided.</p>
               {% endif %}
 
-              {% if entry.details %}
+              {% if detail_paragraphs %}
                 <div class="detail-notes-block">
-                  <div class="detail-section-label">FULL NOTES</div>
-                  <p class="detail-notes-text">{{ entry.details }}</p>
+                  <div class="detail-section-label">THE STORY</div>
+                  <div class="detail-paragraphs">
+                    {% for para in detail_paragraphs %}
+                      <p class="detail-paragraph">{{ para }}</p>
+                    {% endfor %}
+                  </div>
+                </div>
+              {% endif %}
+
+              {% if study_spark %}
+                <div class="detail-spark-box">
+                  <div class="detail-spark-label">STUDY SPARK</div>
+                  <p class="detail-spark-text">{{ study_spark }}</p>
                 </div>
               {% endif %}
 
