@@ -15,6 +15,13 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
 </head>
 <body>
+  <div id="appLoader" class="app-loader" role="status" aria-live="polite" aria-label="Loading N DROP">
+    <div class="loader-inner">
+      <img src="{{ url_for('static', filename='icons/n-drop-banner.png') }}" alt="N DROP" class="loader-logo" />
+      <div class="loader-bar-track"><div class="loader-bar-fill"></div></div>
+      <div class="loader-label">LOADING STORY</div>
+    </div>
+  </div>
   <aside class="rail-nav" aria-label="Primary rail">
     <a href="/" class="rail-brand rail-brand-link" aria-label="N DROP Home">
       <img src="{{ url_for('static', filename='icons/app-icon-192.png') }}" alt="N DROP" class="rail-emblem-img" />
@@ -156,6 +163,12 @@
     </footer>
   </div>
   <script>
+    window.addEventListener("DOMContentLoaded", () => {
+      const loader = document.getElementById("appLoader");
+      if (loader) {
+        setTimeout(() => loader.classList.add("is-hidden"), 220);
+      }
+    });
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }

@@ -15,6 +15,13 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
 </head>
 <body>
+  <div id="appLoader" class="app-loader" role="status" aria-live="polite" aria-label="Loading N DROP">
+    <div class="loader-inner">
+      <img src="{{ url_for('static', filename='icons/n-drop-banner.png') }}" alt="N DROP" class="loader-logo" />
+      <div class="loader-bar-track"><div class="loader-bar-fill"></div></div>
+      <div class="loader-label">LOADING BRIEFING</div>
+    </div>
+  </div>
   <!-- Fixed Left Vertical Rail (Monument.tv style) -->
   <aside class="rail-nav" aria-label="Primary rail">
     <div class="rail-brand">

@@ -15,6 +15,13 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
 </head>
 <body>
+  <div id="appLoader" class="app-loader" role="status" aria-live="polite" aria-label="Loading N DROP">
+    <div class="loader-inner">
+      <img src="{{ url_for('static', filename='icons/n-drop-banner.png') }}" alt="N DROP" class="loader-logo" />
+      <div class="loader-bar-track"><div class="loader-bar-fill"></div></div>
+      <div class="loader-label">LOADING BRIEFING</div>
+    </div>
+  </div>
   <aside class="rail-nav" aria-label="Primary rail">
     <a href="/" class="rail-brand rail-brand-link" aria-label="N DROP Home">
       <img src="{{ url_for('static', filename='icons/app-icon-192.png') }}" alt="N DROP" class="rail-emblem-img" />
@@ -41,7 +48,7 @@
         </div>
         <div class="hero-meta-col">
           <p class="editorial-subhead">
-            2nd-year B.Tech CSE student in Telangana, India · Google Student Ambassador (GSA 2026)
+            2nd-year B.Tech CSE student in Telangana, India
           </p>
           <div class="about-handles">
             <a class="about-handle-link" href="https://github.com/themaheshbuilds" target="_blank" rel="noopener noreferrer">
@@ -72,9 +79,9 @@
       </div>
 
       <div class="about-grid">
-        <!-- Card 1: Identity & Hardware -->
+        <!-- Card 1: Identity & Background -->
         <article class="topic-block">
-          <div class="topic-header">IDENTITY &amp; HARDWARE</div>
+          <div class="topic-header">IDENTITY &amp; BACKGROUND</div>
           <dl class="meta-list">
             <div class="meta-row">
               <dt>NAME</dt>
@@ -85,20 +92,8 @@
               <dd>2nd-Year B.Tech CSE (Lateral Entry after 3-Year CS Diploma)</dd>
             </div>
             <div class="meta-row">
-              <dt>CAMPUS ROLE</dt>
-              <dd>Google Student Ambassador (GSA 2026)</dd>
-            </div>
-            <div class="meta-row">
               <dt>LOCATION</dt>
               <dd>Telangana, India</dd>
-            </div>
-            <div class="meta-row">
-              <dt>LAPTOP</dt>
-              <dd>Windows · NVIDIA RTX 2050 (4GB VRAM) — local-friendly &amp; lightweight tools first</dd>
-            </div>
-            <div class="meta-row">
-              <dt>PHONE</dt>
-              <dd>Android 16</dd>
             </div>
           </dl>
         </article>
@@ -111,7 +106,7 @@
               <div class="entry-main">
                 <div class="entry-name">PROJECTS</div>
                 <ul class="about-bullets">
-                  <li>Offline Hyderabadi-style local LLM (fine-tuning small open-source models on RTX 2050)</li>
+                  <li>Offline Hyderabadi-style local LLM (fine-tuning small open-source models locally)</li>
                   <li>ASTRA (Smart India Hackathon project)</li>
                   <li>N Drop (personal daily news &amp; study briefing web app)</li>
                   <li>Short-form tech &amp; content creation (reels &amp; videos; 4K output)</li>
@@ -201,6 +196,12 @@
   </div>
 
   <script>
+    window.addEventListener("DOMContentLoaded", () => {
+      const loader = document.getElementById("appLoader");
+      if (loader) {
+        setTimeout(() => loader.classList.add("is-hidden"), 220);
+      }
+    });
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }

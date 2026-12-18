@@ -43,6 +43,15 @@ const jsonErrorEl = document.getElementById("jsonError");
 const itemDateInput = document.getElementById("itemDate");
 const batchRowsEl = document.getElementById("batchRows");
 const addRowBtn = document.getElementById("addRowBtn");
+const appLoader = document.getElementById("appLoader");
+
+function hideLoader() {
+  if (!appLoader || appLoader.classList.contains("is-hidden")) return;
+  appLoader.classList.add("is-hidden");
+}
+
+// Safety timeout so the loading screen never blocks offline or slow responses
+const loaderTimeout = setTimeout(hideLoader, 2500);
 
 async function fetchInitialData() {
   try {
@@ -53,8 +62,11 @@ async function fetchInitialData() {
     }
   } catch {
     // Keep current state if fetch fails transiently
+  } finally {
+    clearTimeout(loaderTimeout);
+    renderFeed();
+    setTimeout(hideLoader, 180);
   }
-  renderFeed();
 }
 
 function isOlderThan3Months(isoDate) {
