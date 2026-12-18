@@ -99,6 +99,7 @@ def init_db(conn: sqlite3.Connection) -> None:
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
             topic TEXT NOT NULL DEFAULT 'General',
+            subtopic TEXT NOT NULL DEFAULT '',
             description TEXT NOT NULL DEFAULT '',
             details TEXT NOT NULL DEFAULT '',
             link TEXT NOT NULL DEFAULT '',
@@ -108,6 +109,9 @@ def init_db(conn: sqlite3.Connection) -> None:
         )
         """
     )
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(entries)").fetchall()}
+    if "subtopic" not in cols:
+        conn.execute("ALTER TABLE entries ADD COLUMN subtopic TEXT NOT NULL DEFAULT ''")
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS schedule (
@@ -134,11 +138,39 @@ def get_col(row, key: str, default=""):
     return default if val is None else val
 
 
+VALID_TOPICS = ("World", "Technology", "Business", "General")
+TECH_SUBTOPICS = ("AI Tools", "Newly Released AI Tools", "Other News")
+SUBTOPIC_LOOKUP = {s.lower(): s for s in TECH_SUBTOPICS}
+TOPIC_LOOKUP = {t.lower(): t for t in VALID_TOPICS}
+
+
+def normalize_topic_and_subtopic(raw_topic: str, raw_subtopic: str) -> tuple[str, str]:
+    t = (raw_topic or "").strip()
+    s = (raw_subtopic or "").strip()
+    t_lower = t.lower()
+    s_lower = s.lower()
+
+    # Allow passing a Technology subtopic directly as "topic" in JSON
+    if t_lower in SUBTOPIC_LOOKUP:
+        return "Technology", SUBTOPIC_LOOKUP[t_lower]
+
+    topic = TOPIC_LOOKUP.get(t_lower, "General")
+    if topic == "Technology":
+        subtopic = SUBTOPIC_LOOKUP.get(s_lower, "Other News")
+        return topic, subtopic
+    return topic, ""
+
+
 def row_to_entry(r) -> dict:
+    topic, subtopic = normalize_topic_and_subtopic(
+        get_col(r, "topic", "General") or "General",
+        get_col(r, "subtopic", ""),
+    )
     return {
         "id": get_col(r, "id"),
         "title": get_col(r, "title"),
-        "topic": get_col(r, "topic", "General") or "General",
+        "topic": topic,
+        "subtopic": subtopic,
         "description": get_col(r, "description", ""),
         "details": get_col(r, "details", ""),
         "link": get_col(r, "link", ""),
@@ -167,7 +199,7 @@ def fetch_entries_and_schedule():
 
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT id, title, topic, description, details, link, date, slot, created_at "
+            "SELECT id, title, topic, subtopic, description, details, link, date, slot, created_at "
             "FROM entries ORDER BY date DESC, created_at DESC"
         ).fetchall()
         entries = [row_to_entry(r) for r in rows]
@@ -191,7 +223,7 @@ def fetch_single_entry(entry_id: str):
 
     with get_db() as conn:
         r = conn.execute(
-            "SELECT id, title, topic, description, details, link, date, slot, created_at "
+            "SELECT id, title, topic, subtopic, description, details, link, date, slot, created_at "
             "FROM entries WHERE id = ?",
             (entry_id,),
         ).fetchone()
@@ -262,17 +294,24 @@ def add_entries():
                 title = (item.get("title") or "").strip()
                 if not title:
                     continue
-                rows_to_insert.append({
+                topic, subtopic = normalize_topic_and_subtopic(
+                    item.get("topic") or "General",
+                    item.get("subtopic") or "",
+                )
+                row_obj = {
                     "id": item.get("id"),
                     "title": title,
-                    "topic": item.get("topic") or "General",
+                    "topic": topic,
                     "description": (item.get("description") or "").strip(),
                     "details": (item.get("details") or "").strip(),
                     "link": (item.get("link") or "").strip(),
                     "date": item.get("date") or today_iso(),
                     "slot": item.get("slot") or "Morning",
                     "created_at": int(item.get("createdAt") or 0),
-                })
+                }
+                if subtopic:
+                    row_obj["subtopic"] = subtopic
+                rows_to_insert.append(row_obj)
             if rows_to_insert:
                 supabase_request("POST", "entries", rows_to_insert)
             entries, _ = fetch_entries_and_schedule()
@@ -283,11 +322,16 @@ def add_entries():
             title = (item.get("title") or "").strip()
             if not title:
                 continue
+            topic, subtopic = normalize_topic_and_subtopic(
+                item.get("topic") or "General",
+                item.get("subtopic") or "",
+            )
             rows_to_insert.append(
                 (
                     item.get("id"),
                     title,
-                    item.get("topic") or "General",
+                    topic,
+                    subtopic,
                     (item.get("description") or "").strip(),
                     (item.get("details") or "").strip(),
                     (item.get("link") or "").strip(),
@@ -302,8 +346,8 @@ def add_entries():
                 conn.executemany(
                     """
                     INSERT OR REPLACE INTO entries
-                    (id, title, topic, description, details, link, date, slot, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (id, title, topic, subtopic, description, details, link, date, slot, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     rows_to_insert,
                 )

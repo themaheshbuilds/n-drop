@@ -80,6 +80,14 @@
         </div>
       </div>
 
+      <!-- Sub-filter bar when Technology is selected -->
+      <div id="techSubbar" class="subfilter-bar hidden" role="tablist" aria-label="Filter Technology subcategories">
+        <button class="subnav-item active" data-subtopic="all" role="tab" aria-selected="true">ALL TECH</button>
+        <button class="subnav-item" data-subtopic="AI Tools" role="tab" aria-selected="false">AI TOOLS</button>
+        <button class="subnav-item" data-subtopic="Newly Released AI Tools" role="tab" aria-selected="false">NEWLY RELEASED AI TOOLS</button>
+        <button class="subnav-item" data-subtopic="Other News" role="tab" aria-selected="false">OTHER NEWS</button>
+      </div>
+
       <!-- Main Feed Organized by Day & Topic -->
       <main id="notesFeed" class="feed" aria-live="polite"></main>
     </section>
@@ -128,30 +136,59 @@
         </div>
 
         <div id="detailsSection" class="hidden">
-          <div class="row-2">
-            <div>
-              <label class="field-label" for="itemDate">DATE</label>
-              <input id="itemDate" type="date" class="input" />
+          <div class="mode-tabs" role="tablist" aria-label="Entry input mode">
+            <button id="modeFormBtn" type="button" class="mode-tab active" data-mode="form" role="tab" aria-selected="true">FORM</button>
+            <button id="modeJsonBtn" type="button" class="mode-tab" data-mode="json" role="tab" aria-selected="false">JSON</button>
+          </div>
+
+          <div id="formModePanel">
+            <div class="row-2">
+              <div>
+                <label class="field-label" for="itemDate">DATE</label>
+                <input id="itemDate" type="date" class="input" />
+              </div>
+              <div>
+                <label class="field-label" for="itemSlot">TIME</label>
+                <select id="itemSlot" class="input">
+                  <option value="Morning">Morning</option>
+                  <option value="Evening">Evening</option>
+                </select>
+              </div>
             </div>
-            <div>
-              <label class="field-label" for="itemSlot">TIME</label>
-              <select id="itemSlot" class="input">
-                <option value="Morning">Morning</option>
-                <option value="Evening">Evening</option>
-              </select>
+
+            <div id="batchRows" class="batch-rows"></div>
+
+            <div class="batch-actions">
+              <button id="addRowBtn" type="button" class="btn-outline btn-sm">+ ADD ANOTHER</button>
+              <button id="openGeminiLink" type="button" class="link-btn">
+                <span>OPEN GEMINI</span>
+                <svg width="13" height="13" viewBox="-2 -2 48 48" fill="none">
+                  <path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" />
+                </svg>
+              </button>
             </div>
           </div>
 
-          <div id="batchRows" class="batch-rows"></div>
-
-          <div class="batch-actions">
-            <button id="addRowBtn" type="button" class="btn-outline btn-sm">+ ADD ANOTHER</button>
-            <button id="openGeminiLink" type="button" class="link-btn">
-              <span>OPEN GEMINI</span>
-              <svg width="13" height="13" viewBox="-2 -2 48 48" fill="none">
-                <path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" />
-              </svg>
-            </button>
+          <div id="jsonModePanel" class="hidden">
+            <label class="field-label" for="jsonInput">PASTE JSON (OBJECT OR ARRAY)</label>
+            <textarea
+              id="jsonInput"
+              class="input json-textarea"
+              rows="9"
+              spellcheck="false"
+              placeholder='[
+  {
+    "title": "Example Tool",
+    "topic": "Technology",
+    "subtopic": "Newly Released AI Tools",
+    "description": "Brief summary",
+    "details": "Full notes (optional)",
+    "link": "https://example.com"
+  }
+]'
+            ></textarea>
+            <p class="gate-hint">Subtopics under Technology: AI Tools, Newly Released AI Tools, Other News.</p>
+            <p id="jsonError" class="gate-hint error hidden"></p>
           </div>
         </div>
 

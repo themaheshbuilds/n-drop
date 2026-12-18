@@ -202,7 +202,41 @@ input[type="search"]::-webkit-search-cancel-button {
   align-items: stretch;
   justify-content: space-between;
   border-bottom: 1px solid var(--hairline);
-  margin-bottom: 32px;
+  margin-bottom: 24px;
+}
+
+.subfilter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--hairline);
+  border-top: none;
+  margin-top: -24px;
+  margin-bottom: 28px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.subnav-item {
+  padding: 10px 16px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--hairline);
+  font-family: "obviously-narrow", "Arial Narrow", sans-serif;
+  font-weight: 600;
+  font-size: 0.92rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--black);
+  cursor: pointer;
+}
+
+.subnav-item:hover {
+  background: var(--tint-hover);
+}
+
+.subnav-item.active,
+.subnav-item[aria-selected="true"] {
+  background: var(--japanese-maple);
+  color: var(--aths-special);
 }
 
 .topic-nav {
@@ -375,6 +409,23 @@ input[type="search"]::-webkit-search-cancel-button {
 
 .topic-list {
   list-style: none;
+}
+
+.subtopic-header {
+  padding: 8px 18px;
+  background: rgba(118, 0, 0, 0.08);
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  font-family: "obviously-narrow", "Arial Narrow", sans-serif;
+  font-weight: 700;
+  font-size: 0.92rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--japanese-maple);
+}
+
+.subtopic-header:first-child {
+  border-top: none;
 }
 
 .entry-item {
@@ -631,6 +682,44 @@ input[type="search"]::-webkit-search-cancel-button {
 .gate-hint.error {
   color: var(--thunderbird);
   font-weight: 600;
+}
+
+.mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--black);
+  margin-top: 14px;
+}
+
+.mode-tab {
+  padding: 9px 12px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--black);
+  font-family: "obviously-narrow", "Arial Narrow", sans-serif;
+  font-weight: 700;
+  font-size: 0.98rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--black);
+  cursor: pointer;
+}
+
+.mode-tab:last-child {
+  border-right: none;
+}
+
+.mode-tab.active {
+  background: var(--black);
+  color: var(--aths-special);
+}
+
+.json-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 180px;
 }
 
 .batch-rows {

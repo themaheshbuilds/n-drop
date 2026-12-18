@@ -1,4 +1,5 @@
 const GEMINI_URL = "https://gemini.google.com/";
+const TECH_SUBTOPICS = ["AI Tools", "Newly Released AI Tools", "Other News"];
 
 function getTodayISO() {
   const now = new Date();
@@ -11,11 +12,15 @@ function getTodayISO() {
 let entries = [];
 let schedule = { date: getTodayISO(), Morning: false, Evening: false };
 let activeTopic = "all";
+let activeSubtopic = "all";
+let activeMode = "form";
 let searchQuery = "";
 
 const notesFeedEl = document.getElementById("notesFeed");
 const searchInputEl = document.getElementById("searchInput");
 const navItemEls = document.querySelectorAll(".nav-item");
+const techSubbar = document.getElementById("techSubbar");
+const subnavItemEls = document.querySelectorAll(".subnav-item");
 const checkinBtnEls = document.querySelectorAll(".checkin-btn");
 
 const addNewsBtn = document.getElementById("addNewsBtn");
@@ -29,6 +34,12 @@ const gateHint = document.getElementById("gateHint");
 const detailsSection = document.getElementById("detailsSection");
 const openGeminiLink = document.getElementById("openGeminiLink");
 const submitBtn = document.getElementById("submitBtn");
+
+const modeTabEls = document.querySelectorAll(".mode-tab");
+const formModePanel = document.getElementById("formModePanel");
+const jsonModePanel = document.getElementById("jsonModePanel");
+const jsonInputEl = document.getElementById("jsonInput");
+const jsonErrorEl = document.getElementById("jsonError");
 
 const itemSlotInput = document.getElementById("itemSlot");
 const itemDateInput = document.getElementById("itemDate");
@@ -71,15 +82,96 @@ function renderSchedule() {
   });
 }
 
+function buildEntryElement(item) {
+  const detailUrl = `/entry/${encodeURIComponent(item.id)}`;
+
+  const li = document.createElement("li");
+  li.className = "entry-item entry-clickable";
+
+  const main = document.createElement("div");
+  main.className = "entry-main";
+  main.addEventListener("click", (e) => {
+    if (e.target.closest("a")) return;
+    window.location.href = detailUrl;
+  });
+
+  const top = document.createElement("div");
+  top.className = "entry-top";
+
+  const nameEl = document.createElement("a");
+  nameEl.className = "entry-name entry-title-link";
+  nameEl.href = detailUrl;
+  nameEl.textContent = item.title;
+
+  const slotEl = document.createElement("span");
+  slotEl.className = "entry-slot";
+  slotEl.textContent = item.slot || "Morning";
+
+  top.append(nameEl, slotEl);
+  main.appendChild(top);
+
+  if (item.description) {
+    const descEl = document.createElement("p");
+    descEl.className = "entry-desc";
+    descEl.textContent = item.description;
+    main.appendChild(descEl);
+  }
+
+  if (item.link && item.link.trim()) {
+    const linkEl = document.createElement("a");
+    linkEl.className = "entry-link";
+    linkEl.href = item.link.trim();
+    linkEl.target = "_blank";
+    linkEl.rel = "noopener noreferrer";
+    const linkText = document.createElement("span");
+    linkText.textContent = item.link.trim();
+    linkEl.appendChild(linkText);
+    linkEl.insertAdjacentHTML(
+      "beforeend",
+      `<svg width="12" height="12" viewBox="-2 -2 48 48" fill="none"><path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" /></svg>`
+    );
+    main.appendChild(linkEl);
+  }
+
+  li.appendChild(main);
+
+  if (isOlderThan3Months(item.date)) {
+    const delBtn = document.createElement("button");
+    delBtn.className = "delete-btn";
+    delBtn.type = "button";
+    delBtn.title = "Remove";
+    delBtn.setAttribute("aria-label", `Remove ${item.title}`);
+    delBtn.textContent = "×";
+    delBtn.addEventListener("click", async () => {
+      const res = await fetch(`/api/entries/${encodeURIComponent(item.id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (data.entries) {
+        entries = data.entries;
+        renderFeed();
+      }
+    });
+    li.appendChild(delBtn);
+  }
+
+  return li;
+}
+
 function renderFeed() {
   const q = searchQuery.trim().toLowerCase();
   const filtered = entries
     .filter((entry) => {
       if (activeTopic !== "all" && entry.topic !== activeTopic) return false;
+      if (activeTopic === "Technology" && activeSubtopic !== "all") {
+        const sub = entry.subtopic || "Other News";
+        if (sub !== activeSubtopic) return false;
+      }
       if (!q) return true;
       return (
         entry.title.toLowerCase().includes(q) ||
         entry.topic.toLowerCase().includes(q) ||
+        (entry.subtopic && entry.subtopic.toLowerCase().includes(q)) ||
         (entry.description && entry.description.toLowerCase().includes(q)) ||
         (entry.details && entry.details.toLowerCase().includes(q))
       );
@@ -139,80 +231,27 @@ function renderFeed() {
       const listEl = document.createElement("ul");
       listEl.className = "topic-list";
 
-      for (const item of items) {
-        const detailUrl = `/entry/${encodeURIComponent(item.id)}`;
-
-        const li = document.createElement("li");
-        li.className = "entry-item entry-clickable";
-
-        const main = document.createElement("div");
-        main.className = "entry-main";
-        main.addEventListener("click", (e) => {
-          if (e.target.closest("a")) return;
-          window.location.href = detailUrl;
-        });
-
-        const top = document.createElement("div");
-        top.className = "entry-top";
-
-        const nameEl = document.createElement("a");
-        nameEl.className = "entry-name entry-title-link";
-        nameEl.href = detailUrl;
-        nameEl.textContent = item.title;
-
-        const slotEl = document.createElement("span");
-        slotEl.className = "entry-slot";
-        slotEl.textContent = item.slot || "Morning";
-
-        top.append(nameEl, slotEl);
-        main.appendChild(top);
-
-        if (item.description) {
-          const descEl = document.createElement("p");
-          descEl.className = "entry-desc";
-          descEl.textContent = item.description;
-          main.appendChild(descEl);
+      if (topic === "Technology") {
+        const subGroups = new Map();
+        TECH_SUBTOPICS.forEach((s) => subGroups.set(s, []));
+        for (const item of items) {
+          const sub = TECH_SUBTOPICS.includes(item.subtopic) ? item.subtopic : "Other News";
+          subGroups.get(sub).push(item);
         }
-
-        if (item.link && item.link.trim()) {
-          const linkEl = document.createElement("a");
-          linkEl.className = "entry-link";
-          linkEl.href = item.link.trim();
-          linkEl.target = "_blank";
-          linkEl.rel = "noopener noreferrer";
-          const linkText = document.createElement("span");
-          linkText.textContent = item.link.trim();
-          linkEl.appendChild(linkText);
-          linkEl.insertAdjacentHTML(
-            "beforeend",
-            `<svg width="12" height="12" viewBox="-2 -2 48 48" fill="none"><path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" /></svg>`
-          );
-          main.appendChild(linkEl);
+        for (const [subName, subItems] of subGroups.entries()) {
+          if (subItems.length === 0) continue;
+          const subHeader = document.createElement("li");
+          subHeader.className = "subtopic-header";
+          subHeader.textContent = subName;
+          listEl.appendChild(subHeader);
+          for (const item of subItems) {
+            listEl.appendChild(buildEntryElement(item));
+          }
         }
-
-        li.appendChild(main);
-
-        if (isOlderThan3Months(item.date)) {
-          const delBtn = document.createElement("button");
-          delBtn.className = "delete-btn";
-          delBtn.type = "button";
-          delBtn.title = "Remove";
-          delBtn.setAttribute("aria-label", `Remove ${item.title}`);
-          delBtn.textContent = "×";
-          delBtn.addEventListener("click", async () => {
-            const res = await fetch(`/api/entries/${encodeURIComponent(item.id)}`, {
-              method: "DELETE",
-            });
-            const data = await res.json();
-            if (data.entries) {
-              entries = data.entries;
-              renderFeed();
-            }
-          });
-          li.appendChild(delBtn);
+      } else {
+        for (const item of items) {
+          listEl.appendChild(buildEntryElement(item));
         }
-
-        listEl.appendChild(li);
       }
 
       topicBlock.appendChild(listEl);
@@ -246,6 +285,19 @@ function createBatchRow() {
     topicSelect.appendChild(opt);
   });
 
+  const subtopicSelect = document.createElement("select");
+  subtopicSelect.className = "input row-subtopic hidden";
+  TECH_SUBTOPICS.forEach((s) => {
+    const opt = document.createElement("option");
+    opt.value = s;
+    opt.textContent = s;
+    subtopicSelect.appendChild(opt);
+  });
+
+  topicSelect.addEventListener("change", () => {
+    subtopicSelect.classList.toggle("hidden", topicSelect.value !== "Technology");
+  });
+
   const removeBtn = document.createElement("button");
   removeBtn.type = "button";
   removeBtn.className = "remove-row-btn";
@@ -276,8 +328,70 @@ function createBatchRow() {
   linkInput.placeholder = "Link (optional)";
   linkInput.autocomplete = "off";
 
-  row.append(top, descInput, detailsInput, linkInput);
+  row.append(top, subtopicSelect, descInput, detailsInput, linkInput);
   return row;
+}
+
+function setMode(mode) {
+  activeMode = mode === "json" ? "json" : "form";
+  modeTabEls.forEach((tab) => {
+    const isActive = tab.dataset.mode === activeMode;
+    tab.classList.toggle("active", isActive);
+    tab.setAttribute("aria-selected", String(isActive));
+  });
+  formModePanel.classList.toggle("hidden", activeMode !== "form");
+  jsonModePanel.classList.toggle("hidden", activeMode !== "json");
+  jsonErrorEl.classList.add("hidden");
+  jsonErrorEl.textContent = "";
+}
+
+function normalizeJsonEntries(rawText) {
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (err) {
+    throw new Error(`Invalid JSON: ${err.message}`);
+  }
+
+  let list;
+  if (Array.isArray(parsed)) {
+    list = parsed;
+  } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.items)) {
+    list = parsed.items;
+  } else if (parsed && typeof parsed === "object") {
+    list = [parsed];
+  } else {
+    throw new Error("JSON must be an object or an array of objects.");
+  }
+
+  const today = getTodayISO();
+  const defaultSlot = new Date().getHours() < 14 ? "Morning" : "Evening";
+  const now = Date.now();
+  const result = [];
+
+  list.forEach((item, idx) => {
+    if (!item || typeof item !== "object") return;
+    const title = String(item.title || item.name || item.headline || "").trim();
+    if (!title) return;
+
+    result.push({
+      id: item.id ? String(item.id) : `entry-${now}-${idx}`,
+      title,
+      topic: String(item.topic || item.category || "General").trim(),
+      subtopic: String(item.subtopic || item.sub_topic || item.subcategory || "").trim(),
+      description: String(item.description || item.summary || "").trim(),
+      details: String(item.details || item.notes || "").trim(),
+      link: String(item.link || item.url || "").trim(),
+      date: String(item.date || today).trim() || today,
+      slot: String(item.slot || item.time || defaultSlot).trim() || defaultSlot,
+      createdAt: Number(item.createdAt || item.created_at || now + idx),
+    });
+  });
+
+  if (result.length === 0) {
+    throw new Error('Each JSON item needs a "title" (or "name") field.');
+  }
+  return result;
 }
 
 function updateGateState() {
@@ -302,6 +416,7 @@ function openModal() {
   itemSlotInput.value = new Date().getHours() < 14 ? "Morning" : "Evening";
   batchRowsEl.innerHTML = "";
   batchRowsEl.appendChild(createBatchRow());
+  setMode("form");
   updateGateState();
   addModal.classList.remove("hidden");
   gateNameInput.focus();
@@ -330,6 +445,15 @@ document.addEventListener("keydown", (e) => {
 
 gateNameInput.addEventListener("input", updateGateState);
 
+modeTabEls.forEach((tab) => {
+  tab.addEventListener("click", () => {
+    setMode(tab.dataset.mode);
+    if (tab.dataset.mode === "json") {
+      jsonInputEl.focus();
+    }
+  });
+});
+
 addRowBtn.addEventListener("click", () => {
   const row = createBatchRow();
   batchRowsEl.appendChild(row);
@@ -339,7 +463,26 @@ addRowBtn.addEventListener("click", () => {
 navItemEls.forEach((btn) => {
   btn.addEventListener("click", () => {
     activeTopic = btn.dataset.topic;
+    activeSubtopic = "all";
     navItemEls.forEach((b) => {
+      const active = b === btn;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    techSubbar.classList.toggle("hidden", activeTopic !== "Technology");
+    subnavItemEls.forEach((s) => {
+      const isAll = s.dataset.subtopic === "all";
+      s.classList.toggle("active", isAll);
+      s.setAttribute("aria-selected", String(isAll));
+    });
+    renderFeed();
+  });
+});
+
+subnavItemEls.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    activeSubtopic = btn.dataset.subtopic;
+    subnavItemEls.forEach((b) => {
       const active = b === btn;
       b.classList.toggle("active", active);
       b.setAttribute("aria-selected", String(active));
@@ -377,31 +520,54 @@ addNewsForm.addEventListener("submit", async (e) => {
     return;
   }
 
-  const rows = Array.from(batchRowsEl.querySelectorAll(".batch-row"));
-  const date = itemDateInput.value || getTodayISO();
-  const slot = itemSlotInput.value || "Morning";
-  const newEntries = [];
+  let newEntries = [];
 
-  rows.forEach((row, idx) => {
-    const title = row.querySelector(".row-title").value.trim();
-    if (!title) return;
-    newEntries.push({
-      id: `entry-${Date.now()}-${idx}`,
-      title,
-      topic: row.querySelector(".row-topic").value,
-      description: row.querySelector(".row-desc").value.trim(),
-      details: row.querySelector(".row-details").value.trim(),
-      link: row.querySelector(".row-link").value.trim(),
-      date,
-      slot,
-      createdAt: Date.now() + idx,
+  if (activeMode === "json") {
+    const raw = jsonInputEl.value.trim();
+    if (!raw) {
+      jsonErrorEl.textContent = "Paste JSON before adding.";
+      jsonErrorEl.classList.remove("hidden");
+      jsonInputEl.focus();
+      return;
+    }
+    try {
+      newEntries = normalizeJsonEntries(raw);
+      jsonErrorEl.classList.add("hidden");
+    } catch (err) {
+      jsonErrorEl.textContent = err.message;
+      jsonErrorEl.classList.remove("hidden");
+      jsonInputEl.focus();
+      return;
+    }
+  } else {
+    const rows = Array.from(batchRowsEl.querySelectorAll(".batch-row"));
+    const date = itemDateInput.value || getTodayISO();
+    const slot = itemSlotInput.value || "Morning";
+
+    rows.forEach((row, idx) => {
+      const title = row.querySelector(".row-title").value.trim();
+      if (!title) return;
+      const topic = row.querySelector(".row-topic").value;
+      const subtopic = topic === "Technology" ? row.querySelector(".row-subtopic").value : "";
+      newEntries.push({
+        id: `entry-${Date.now()}-${idx}`,
+        title,
+        topic,
+        subtopic,
+        description: row.querySelector(".row-desc").value.trim(),
+        details: row.querySelector(".row-details").value.trim(),
+        link: row.querySelector(".row-link").value.trim(),
+        date,
+        slot,
+        createdAt: Date.now() + idx,
+      });
     });
-  });
 
-  if (newEntries.length === 0) {
-    const firstTitle = batchRowsEl.querySelector(".row-title");
-    if (firstTitle) firstTitle.focus();
-    return;
+    if (newEntries.length === 0) {
+      const firstTitle = batchRowsEl.querySelector(".row-title");
+      if (firstTitle) firstTitle.focus();
+      return;
+    }
   }
 
   const res = await fetch("/api/entries", {
