@@ -388,6 +388,7 @@ def add_entries():
                     "id": entry_id,
                     "title": title,
                     "topic": topic,
+                    "subtopic": subtopic,
                     "description": str(item.get("description") or item.get("summary") or "").strip(),
                     "details": str(item.get("details") or item.get("notes") or "").strip(),
                     "link": str(item.get("link") or item.get("url") or "").strip(),
@@ -395,8 +396,6 @@ def add_entries():
                     "slot": str(item.get("slot") or "Daily").strip() or "Daily",
                     "created_at": safe_int_ts(item.get("createdAt") or item.get("created_at"), now_ms + idx),
                 }
-                if subtopic:
-                    row_obj["subtopic"] = subtopic
                 rows_to_insert.append(row_obj)
             if not rows_to_insert:
                 return jsonify({"error": "Each item requires a title."}), 400
