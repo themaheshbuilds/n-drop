@@ -14,6 +14,7 @@ let schedule = { date: getTodayISO(), Morning: false, Evening: false };
 let activeTopic = "all";
 let activeSubtopic = "all";
 let activeMode = "form";
+let extraPastDays = 0;
 let searchQuery = "";
 
 const notesFeedEl = document.getElementById("notesFeed");
@@ -201,7 +202,28 @@ function renderFeed() {
   }
 
   notesFeedEl.innerHTML = "";
-  for (const [date, topicMap] of byDay.entries()) {
+  const today = getTodayISO();
+  const allDates = Array.from(byDay.keys());
+  let datesToShow = allDates;
+  let remainingPastDays = 0;
+
+  if (!q) {
+    const futureOrToday = allDates.filter((d) => d >= today);
+    const pastDates = allDates.filter((d) => d < today);
+    const visiblePast = pastDates.slice(0, extraPastDays);
+    datesToShow = [...futureOrToday, ...visiblePast];
+    remainingPastDays = Math.max(0, pastDates.length - visiblePast.length);
+
+    if (datesToShow.length === 0 && remainingPastDays > 0) {
+      const emptyToday = document.createElement("div");
+      emptyToday.className = "empty-state";
+      emptyToday.textContent = "No entries for today yet.";
+      notesFeedEl.appendChild(emptyToday);
+    }
+  }
+
+  for (const date of datesToShow) {
+    const topicMap = byDay.get(date);
     const daySection = document.createElement("section");
     daySection.className = "day-section";
 
@@ -266,6 +288,24 @@ function renderFeed() {
 
     daySection.appendChild(topicGrid);
     notesFeedEl.appendChild(daySection);
+  }
+
+  if (remainingPastDays > 0) {
+    const nextBatch = Math.min(2, remainingPastDays);
+    const wrap = document.createElement("div");
+    wrap.className = "show-more-wrap";
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "show-more-btn";
+    btn.textContent = `SHOW MORE (+${nextBatch} ${nextBatch === 1 ? "DAY" : "DAYS"})`;
+    btn.addEventListener("click", () => {
+      extraPastDays += 2;
+      renderFeed();
+    });
+
+    wrap.appendChild(btn);
+    notesFeedEl.appendChild(wrap);
   }
 }
 
@@ -470,6 +510,7 @@ navItemEls.forEach((btn) => {
   btn.addEventListener("click", () => {
     activeTopic = btn.dataset.topic;
     activeSubtopic = "all";
+    extraPastDays = 0;
     navItemEls.forEach((b) => {
       const active = b === btn;
       b.classList.toggle("active", active);
@@ -488,6 +529,7 @@ navItemEls.forEach((btn) => {
 subnavItemEls.forEach((btn) => {
   btn.addEventListener("click", () => {
     activeSubtopic = btn.dataset.subtopic;
+    extraPastDays = 0;
     subnavItemEls.forEach((b) => {
       const active = b === btn;
       b.classList.toggle("active", active);

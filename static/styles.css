@@ -541,6 +541,31 @@ input[type="search"]::-webkit-search-cancel-button {
   color: var(--black);
 }
 
+.show-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding-top: 8px;
+}
+
+.show-more-btn {
+  padding: 13px 28px;
+  background: transparent;
+  border: 1px solid var(--black);
+  color: var(--black);
+  font-family: "obviously-narrow", "Arial Narrow", sans-serif;
+  font-weight: 700;
+  font-size: 1.1rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.show-more-btn:hover {
+  background: var(--black);
+  color: var(--aths-special);
+}
+
 /* Band 3: Monument Dark Footer (#020202 / #eee3d1) */
 .site-footer {
   background: var(--black);
