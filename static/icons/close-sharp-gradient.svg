@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+  <path fill="url(#sl-close-grad)" d="M12 5.636 6.95.586.586 6.95 5.636 12l-5.05 5.05 6.364 6.364 5.05-5.05 5.05 5.05 6.364-6.364-5.05-5.05 5.05-5.05L17.05.586z" />
+  <defs>
+    <linearGradient id="sl-close-grad" x1="23.337" x2="-3.697" y1="23.419" y2="8.212" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f85e34" />
+      <stop offset="1" stop-color="#760000" />
+    </linearGradient>
+  </defs>
+</svg>
