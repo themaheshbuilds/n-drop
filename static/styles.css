@@ -1103,6 +1103,8 @@ input[type="search"]::-webkit-search-cancel-button {
 .detail-meta-card {
   border: 1px solid var(--black);
   background: rgba(255, 255, 255, 0.36);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .detail-body {
@@ -1110,6 +1112,7 @@ input[type="search"]::-webkit-search-cancel-button {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
 }
 
 .detail-lead {
@@ -1131,6 +1134,7 @@ input[type="search"]::-webkit-search-cancel-button {
 .detail-notes-block {
   padding-top: 18px;
   border-top: 1px solid var(--hairline);
+  min-width: 0;
 }
 
 .detail-section-label {
@@ -1148,6 +1152,7 @@ input[type="search"]::-webkit-search-cancel-button {
   flex-direction: column;
   gap: 16px;
   max-width: 66ch;
+  min-width: 0;
 }
 
 .detail-paragraph {
@@ -1164,6 +1169,7 @@ input[type="search"]::-webkit-search-cancel-button {
   border: 1px solid var(--black);
   padding: 18px 20px;
   max-width: 66ch;
+  min-width: 0;
 }
 
 .detail-spark-label {
@@ -1187,6 +1193,19 @@ input[type="search"]::-webkit-search-cancel-button {
 .detail-source-link {
   margin-top: 2px;
   font-size: 0.95rem;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.detail-source-link span {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 .meta-list {
@@ -1272,7 +1291,7 @@ input[type="search"]::-webkit-search-cancel-button {
 /* Tablet & Mobile Breakpoints */
 @media (max-width: 960px) {
   .detail-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .toolbar-grid {
     flex-direction: column;
