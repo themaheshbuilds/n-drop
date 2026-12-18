@@ -44,8 +44,26 @@ def load_dotenv() -> None:
 
 
 load_dotenv()
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
-SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "").strip()
+
+
+def first_env(*names: str) -> str:
+    for name in names:
+        val = os.environ.get(name, "").strip()
+        if val:
+            return val
+    return ""
+
+
+SUPABASE_URL = first_env("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL").rstrip("/")
+SUPABASE_KEY = first_env(
+    "SUPABASE_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SECRET_KEY",
+    "SUPABASE_ANON_KEY",
+    "SUPABASE_PUBLISHABLE_KEY",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+)
 
 
 def use_supabase() -> bool:
