@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About Me — N DROP</title>
+  <meta name="theme-color" content="#760000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="N DROP" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icons/app-icon-192.png') }}" />
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/app-icon-192.png') }}" />
+  <link rel="stylesheet" href="https://use.typekit.net/wbo7wij.css" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+</head>
+<body>
+  <aside class="rail-nav" aria-label="Primary rail">
+    <a href="/" class="rail-brand rail-brand-link" aria-label="N DROP Home">
+      <svg class="rail-icon" width="22" height="22" viewBox="-2 -2 48 48" fill="none">
+        <path stroke="currentColor" d="M22 4.422 16.5 16.502l-12.078 5.5L16.5 27.496l5.5 12.082 5.5 -12.082L39.578 22 27.5 16.5z" stroke-width="4" />
+      </svg>
+      <span class="rail-wordmark">N DROP</span>
+    </a>
+
+    <div class="rail-actions">
+      <a href="/" class="rail-plus-btn" aria-label="Back to feed" title="Back to feed">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M19 12H5M11 6L5 12L11 18" />
+        </svg>
+      </a>
+    </div>
+
+    <div class="rail-vertical-tag">ABOUT ME</div>
+  </aside>
+
+  <div class="main-canvas">
+    <header class="hero-band">
+      <div class="hero-inner">
+        <div class="hero-headline-col">
+          <div class="detail-eyebrow">N DROP PERSONALIZATION PROFILE</div>
+          <h1 class="display-title">MAHESH</h1>
+        </div>
+        <div class="hero-meta-col">
+          <p class="editorial-subhead">
+            2nd-year B.Tech CSE student in Telangana, India · Google Student Ambassador (GSA 2026)
+          </p>
+          <div class="about-handles">
+            <a class="about-handle-link" href="https://github.com/themaheshbuilds" target="_blank" rel="noopener noreferrer">
+              <span>GITHUB @themaheshbuilds</span>
+              <svg width="12" height="12" viewBox="-2 -2 48 48" fill="none">
+                <path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" />
+              </svg>
+            </a>
+            <a class="about-handle-link" href="https://www.instagram.com/_mahesh_vilasagaram_/" target="_blank" rel="noopener noreferrer">
+              <span>INSTAGRAM @_mahesh_vilasagaram_</span>
+              <svg width="12" height="12" viewBox="-2 -2 48 48" fill="none">
+                <path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" />
+              </svg>
+            </a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="stories-band detail-band">
+      <div class="detail-topbar">
+        <a href="/" class="detail-back-link">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M19 12H5M11 6L5 12L11 18" />
+          </svg>
+          <span>BACK TO DAILY FEED</span>
+        </a>
+      </div>
+
+      <div class="about-grid">
+        <!-- Card 1: Identity & Hardware -->
+        <article class="topic-block">
+          <div class="topic-header">IDENTITY &amp; HARDWARE</div>
+          <dl class="meta-list">
+            <div class="meta-row">
+              <dt>NAME</dt>
+              <dd>Vilasagaram Mahesh</dd>
+            </div>
+            <div class="meta-row">
+              <dt>ACADEMICS</dt>
+              <dd>2nd-Year B.Tech CSE (Lateral Entry after 3-Year CS Diploma)</dd>
+            </div>
+            <div class="meta-row">
+              <dt>CAMPUS ROLE</dt>
+              <dd>Google Student Ambassador (GSA 2026)</dd>
+            </div>
+            <div class="meta-row">
+              <dt>LOCATION</dt>
+              <dd>Telangana, India</dd>
+            </div>
+            <div class="meta-row">
+              <dt>LAPTOP</dt>
+              <dd>Windows · NVIDIA RTX 2050 (4GB VRAM) — local-friendly &amp; lightweight tools first</dd>
+            </div>
+            <div class="meta-row">
+              <dt>PHONE</dt>
+              <dd>Android 16</dd>
+            </div>
+          </dl>
+        </article>
+
+        <!-- Card 2: Building & Studying -->
+        <article class="topic-block">
+          <div class="topic-header">WHAT I'M BUILDING &amp; STUDYING</div>
+          <ul class="topic-list">
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">PROJECTS</div>
+                <ul class="about-bullets">
+                  <li>Offline Hyderabadi-style local LLM (fine-tuning small open-source models on RTX 2050)</li>
+                  <li>ASTRA (Smart India Hackathon project)</li>
+                  <li>N Drop (personal daily news &amp; study briefing web app)</li>
+                  <li>Short-form tech &amp; content creation (reels &amp; videos; 4K output)</li>
+                </ul>
+              </div>
+            </li>
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">AUTOMATION &amp; AI</div>
+                <p class="entry-desc">UiPath RPA, Studio Web, Agentic Automation, AI agents, and practical developer tools.</p>
+              </div>
+            </li>
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">CORE CS SUBJECTS</div>
+                <p class="entry-desc">Machine Learning (ML), DBMS, Computer Organization &amp; Architecture (COA), and DSA.</p>
+              </div>
+            </li>
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">SEASON 2027 GOAL</div>
+                <p class="entry-desc">Land a Software Engineering Internship, ship two strong AI projects, stay consistent with DSA prep, and build in public.</p>
+              </div>
+            </li>
+          </ul>
+        </article>
+
+        <!-- Card 3: News & Topic Priorities -->
+        <article class="topic-block">
+          <div class="topic-header">NEWS &amp; TOPIC PRIORITIES</div>
+          <ul class="topic-list">
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">HIGHEST PRIORITY</div>
+                <p class="entry-desc">AI models, newly released AI tools, AI agents, open-weight LLMs (especially small/efficient ones), developer &amp; automation tools, coding workflows, and India tech policy/updates.</p>
+              </div>
+            </li>
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">SECONDARY PRIORITY</div>
+                <p class="entry-desc">Tech startups, cybersecurity, hardware/chip breakthroughs, and 1–2 major World/Science stories worth knowing.</p>
+              </div>
+            </li>
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">SKIP</div>
+                <p class="entry-desc">Hype, clickbait, duplicate headlines, minor corporate PR, and vague unconfirmed teasers. Always verify facts and link exact source URLs.</p>
+              </div>
+            </li>
+          </ul>
+        </article>
+
+        <!-- Card 4: Writing & Explanation Style -->
+        <article class="topic-block">
+          <div class="topic-header">WRITING &amp; STUDY STYLE</div>
+          <ul class="topic-list">
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">LANGUAGE &amp; TONE</div>
+                <p class="entry-desc">85–90% simple English with 10–15% light, natural Tenglish in English script ("simple ga cheppalante", "real-world scene", "baga useful"). Smart friend explaining over chai — direct, honest, zero fluff.</p>
+              </div>
+            </li>
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">EXPLANATIONS &amp; STUDY SPARK</div>
+                <p class="entry-desc">Multiple clear paragraphs instead of walls of text, one everyday analogy per story, and a concrete 10-minute "STUDY SPARK:" close tailored for modest hardware.</p>
+              </div>
+            </li>
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">IDEA EVALUATION</div>
+                <p class="entry-desc">Brutally honest and evidence-driven — challenge assumptions, separate facts from hype, and point out real risks and better alternatives.</p>
+              </div>
+            </li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <div class="footer-wordmark">N DROP</div>
+      <div class="footer-links">
+        <a href="/" class="footer-link">FEED</a>
+        <span class="footer-meta">DAILY NEWS &amp; NOTES ARCHIVE</span>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>

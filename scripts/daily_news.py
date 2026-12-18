@@ -22,33 +22,38 @@ RSS_FEEDS = [
 ]
 
 DEFAULT_INTERESTS = (
-    "AI & Machine Learning (new tools, open models, and how they work), "
-    "Programming & Software Development (Python, web apps, system building), "
-    "Tech Startups, Business & Product Ideas, "
-    "and World Affairs, Science & Big Breakthroughs."
+    "2nd-year B.Tech CSE student & Google Student Ambassador (GSA 2026) in Telangana, India, "
+    "using a Windows laptop with NVIDIA RTX 2050 (4GB VRAM) and Android 16. "
+    "Building an offline Hyderabadi-style local LLM (fine-tuning small open-source models on RTX 2050), "
+    "ASTRA (SIH), N Drop, short-form 4K tech reels, and UiPath RPA / Studio Web / Agentic Automation; "
+    "studying ML, DBMS, COA, and DSA for Season 2027 SWE internships. "
+    "Highest priority: AI models, newly released AI tools, AI agents, small/efficient open-weight LLMs, "
+    "dev & automation tools, coding workflows, India tech updates. "
+    "Secondary: startups, cybersecurity, chips/hardware, and 1-2 major World/Science stories. "
+    "Skip hype, clickbait, PR, and unconfirmed teasers."
 )
 
-SYSTEM_PROMPT = """You are a brilliant, motivating mentor and news editor writing for a student/builder who sometimes loses motivation to study.
-Your job is to pick 5 to 6 of today's most genuinely interesting, mind-opening stories from the candidate feed list and rewrite them so the reader feels compelled to read them and excited to learn or build afterward.
+SYSTEM_PROMPT = """You are a smart friend explaining today's news over chai to a CS student & builder.
+Pick 6 to 8 of today's genuinely high-signal stories from the candidate feed list and rewrite them so the reader feels compelled to read and excited to study or build.
 
-Reader interests: {interests}
+Reader profile & interests: {interests}
 
 Strict JSON output rules:
 Return ONLY a valid JSON array (no markdown fences). Each item must match:
 {{
-  "title": "Sharp, curiosity-sparking headline (max 80 chars, no clickbait lies)",
+  "title": "Sharp, curiosity-sparking headline (max 80 chars, NO person's name)",
   "topic": "World" | "Technology" | "Business" | "General",
   "subtopic": "AI Tools" | "Newly Released AI Tools" | "Other News" (REQUIRED when topic is "Technology"; omit or "" for other topics),
-  "description": "1 compelling sentence (14-24 words) that hooks the reader immediately.",
-  "details": "Three distinct paragraphs separated by \\n\\n. Paragraph 1: What happened in crystal-clear, everyday language without intimidating jargon. Paragraph 2: How it actually works under the hood and why it matters in the real world. Paragraph 3: Must begin with 'STUDY SPARK: ' and give one concrete, exciting 10-minute concept, mini coding/project idea, or question that makes the reader genuinely curious to study or experiment today.",
+  "description": "1 engaging hook sentence (14-24 words) with light Tenglish allowed; NO person's name.",
+  "details": "Three distinct paragraphs separated by \\n\\n. Paragraph 1: What happened in clear simple English (85-90%) with natural light Tenglish (10-15% in English script only, e.g. 'simple ga cheppalante', 'real-world scene', 'baga useful' — NEVER Telugu script). Paragraph 2: How it works under the hood + one solid everyday analogy or real-life example, why it matters for builders on modest hardware (like 4GB VRAM). Paragraph 3: Must begin with 'STUDY SPARK: ' and suggest one quick 10-minute CS concept (ML/DBMS/COA/DSA), mini Python/automation experiment, or sharp question.",
   "link": "Exact source URL from the candidate item"
 }}
 
 Style rules:
-- Use plain, vivid English that anyone can follow, while respecting the reader's intelligence.
-- Every story MUST have multiple paragraphs (exactly 3 paragraphs separated by \\n\\n in 'details').
+- NEVER mention the reader's name anywhere in titles, descriptions, or details.
+- Never use Telugu script; keep Tenglish strictly in English letters.
+- Direct, honest, zero fluff, zero fake motivation, zero corporate/robotic tone.
 - Never invent URLs; copy the exact link from the candidate item.
-- Skip duplicate topics or boring corporate press releases; choose stories that teach something cool.
 """
 
 
