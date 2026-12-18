@@ -17,7 +17,12 @@
 <body>
   <div id="appLoader" class="app-loader" role="status" aria-live="polite" aria-label="Loading N DROP">
     <div class="loader-inner">
-      <img src="{{ url_for('static', filename='icons/n-drop-banner.png') }}" alt="N DROP" class="loader-logo" />
+      <svg class="loader-emblem" width="96" height="96" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="88" height="88" fill="#760000" stroke="#f85e34" stroke-width="4" />
+        <path fill="#eee3d1" d="M22 74V22H36L60 54V22H74V74H60L36 42V74H22Z" />
+        <path fill="#760000" d="M48 25C50 43 53 46 71 48C53 50 50 53 48 71C46 53 43 50 25 48C43 46 46 43 48 25Z" />
+      </svg>
+      <div class="loader-wordmark">N DROP</div>
       <div class="loader-bar-track"><div class="loader-bar-fill"></div></div>
       <div class="loader-label">LOADING BRIEFING</div>
     </div>
@@ -47,7 +52,7 @@
       <div class="hero-inner">
         <div class="hero-headline-col">
           <h1 class="sr-only">N DROP</h1>
-          <img src="{{ url_for('static', filename='icons/n-drop-banner.png') }}" alt="N DROP" class="hero-logo-banner" />
+          <img src="{{ url_for('static', filename='icons/n-drop-banner.png') }}" alt="N DROP" class="hero-logo-banner" fetchpriority="high" />
         </div>
         <div class="hero-meta-col">
           <p class="editorial-subhead">Daily news &amp; notes organized by day and topic.</p>

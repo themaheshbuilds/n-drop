@@ -645,11 +645,20 @@ input[type="search"]::-webkit-search-cancel-button {
   width: min(100%, 300px);
 }
 
-.loader-logo {
-  width: 100%;
-  max-width: 240px;
-  height: auto;
+.loader-emblem {
+  width: 92px;
+  height: 92px;
   display: block;
+}
+
+.loader-wordmark {
+  font-family: "obviously-narrow", "Arial Narrow", Impact, sans-serif;
+  font-weight: 700;
+  font-size: 1.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--aths-special);
+  line-height: 1;
 }
 
 .loader-bar-track {
