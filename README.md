@@ -1,6 +1,6 @@
 # n-drop
 
-**N DROP** — A Flask web application for logging daily news and notes organized by day and topic, with optional Supabase persistence.
+**N DROP** — A Flask web application for logging daily news and notes organized by day and topic, backed by a local SQLite database (`ndrop.db`).
 
 ## Setup
 
@@ -8,8 +8,7 @@
    ```bash
    pip install -r requirements.txt
    ```
-2. (Optional) Configure Supabase by copying `.env.example` to `.env` and running `supabase_schema.sql` in your Supabase SQL Editor. Without Supabase credentials, entries are stored locally in `data.json`.
-3. Run the server:
+2. Run the server (creates `ndrop.db` automatically):
    ```bash
    python app.py
    ```
