@@ -275,45 +275,13 @@ input[type="search"]::-webkit-search-cancel-button {
   align-items: stretch;
 }
 
-.schedule-group {
-  display: flex;
-  border-left: 1px solid var(--hairline);
-}
-
-.checkin-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 14px 16px;
-  background: transparent;
-  border: none;
-  border-right: 1px solid var(--hairline);
-  font-family: "obviously-narrow", "Arial Narrow", sans-serif;
-  font-weight: 600;
-  font-size: 0.98rem;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: var(--black);
-  cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-
-.checkin-btn:hover {
-  background: var(--tint-hover);
-}
-
-.checkin-btn.done {
-  background: var(--flamingo);
-  color: var(--black);
-}
-
 .search-wrap {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 16px;
   min-width: 220px;
+  border-left: 1px solid var(--hairline);
 }
 
 .search-icon {
@@ -685,6 +653,10 @@ input[type="search"]::-webkit-search-cancel-button {
 .input:focus {
   outline: 2px solid var(--japanese-maple);
   border-color: transparent;
+}
+
+.date-row {
+  margin-top: 14px;
 }
 
 .row-2 {
@@ -1059,18 +1031,10 @@ input[type="search"]::-webkit-search-cancel-button {
     width: 100%;
     flex-direction: column;
   }
-  .schedule-group {
-    border-left: none;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    border-bottom: 1px solid var(--hairline);
-  }
-  .checkin-btn:last-child {
-    border-right: none;
-  }
   .search-wrap {
     width: 100%;
     padding: 4px 14px;
+    border-left: none;
   }
 }
 

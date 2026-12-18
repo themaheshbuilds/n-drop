@@ -30,7 +30,7 @@
       <header class="hero-band">
         <div class="hero-inner">
           <div class="hero-headline-col">
-            <div class="detail-eyebrow">{{ entry.topic }}{% if entry.subtopic %} · {{ entry.subtopic }}{% endif %} · {{ formatted_date }} · {{ entry.slot }}</div>
+            <div class="detail-eyebrow">{{ entry.topic }}{% if entry.subtopic %} · {{ entry.subtopic }}{% endif %} · {{ formatted_date }}</div>
             <h1 class="display-title detail-display-title">{{ entry.title }}</h1>
           </div>
         </div>
@@ -93,10 +93,6 @@
               <div class="meta-row">
                 <dt>DATE</dt>
                 <dd>{{ formatted_date or entry.date }}</dd>
-              </div>
-              <div class="meta-row">
-                <dt>TIME SLOT</dt>
-                <dd>{{ entry.slot }}</dd>
               </div>
               {% if formatted_created %}
               <div class="meta-row">

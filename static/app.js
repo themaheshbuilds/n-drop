@@ -10,7 +10,6 @@ function getTodayISO() {
 }
 
 let entries = [];
-let schedule = { date: getTodayISO(), Morning: false, Evening: false };
 let activeTopic = "all";
 let activeSubtopic = "all";
 let activeMode = "form";
@@ -22,7 +21,6 @@ const searchInputEl = document.getElementById("searchInput");
 const navItemEls = document.querySelectorAll(".nav-item");
 const techSubbar = document.getElementById("techSubbar");
 const subnavItemEls = document.querySelectorAll(".subnav-item");
-const checkinBtnEls = document.querySelectorAll(".checkin-btn");
 
 const addNewsBtn = document.getElementById("addNewsBtn");
 const addModal = document.getElementById("addModal");
@@ -42,7 +40,6 @@ const jsonModePanel = document.getElementById("jsonModePanel");
 const jsonInputEl = document.getElementById("jsonInput");
 const jsonErrorEl = document.getElementById("jsonError");
 
-const itemSlotInput = document.getElementById("itemSlot");
 const itemDateInput = document.getElementById("itemDate");
 const batchRowsEl = document.getElementById("batchRows");
 const addRowBtn = document.getElementById("addRowBtn");
@@ -53,12 +50,10 @@ async function fetchInitialData() {
     const data = await res.json();
     if (res.ok) {
       entries = data.entries || [];
-      schedule = data.schedule || schedule;
     }
   } catch {
     // Keep current state if fetch fails transiently
   }
-  renderSchedule();
   renderFeed();
 }
 
@@ -82,13 +77,6 @@ function formatDayHeading(isoDate) {
   return isoDate === today ? `Today, ${formatted}` : formatted;
 }
 
-function renderSchedule() {
-  checkinBtnEls.forEach((btn) => {
-    const slot = btn.dataset.slot;
-    btn.classList.toggle("done", Boolean(schedule[slot]));
-  });
-}
-
 function buildEntryElement(item) {
   const detailUrl = `/entry/${encodeURIComponent(item.id)}`;
 
@@ -110,11 +98,7 @@ function buildEntryElement(item) {
   nameEl.href = detailUrl;
   nameEl.textContent = item.title;
 
-  const slotEl = document.createElement("span");
-  slotEl.className = "entry-slot";
-  slotEl.textContent = item.slot || "Morning";
-
-  top.append(nameEl, slotEl);
+  top.append(nameEl);
   main.appendChild(top);
 
   if (item.description) {
@@ -411,7 +395,6 @@ function normalizeJsonEntries(rawText) {
   }
 
   const today = getTodayISO();
-  const defaultSlot = new Date().getHours() < 14 ? "Morning" : "Evening";
   const now = Date.now();
   const result = [];
 
@@ -429,7 +412,7 @@ function normalizeJsonEntries(rawText) {
       details: String(item.details || item.notes || "").trim(),
       link: String(item.link || item.url || "").trim(),
       date: String(item.date || today).trim() || today,
-      slot: String(item.slot || item.time || defaultSlot).trim() || defaultSlot,
+      slot: "Daily",
       createdAt: Number(item.createdAt || item.created_at || now + idx),
     });
   });
@@ -459,7 +442,6 @@ function updateGateState() {
 function openModal() {
   addNewsForm.reset();
   itemDateInput.value = getTodayISO();
-  itemSlotInput.value = new Date().getHours() < 14 ? "Morning" : "Evening";
   batchRowsEl.innerHTML = "";
   batchRowsEl.appendChild(createBatchRow());
   setMode("form");
@@ -544,22 +526,6 @@ searchInputEl.addEventListener("input", (e) => {
   renderFeed();
 });
 
-checkinBtnEls.forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    const slot = btn.dataset.slot;
-    const res = await fetch("/api/schedule", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slot }),
-    });
-    const data = await res.json();
-    if (data.schedule) {
-      schedule = data.schedule;
-      renderSchedule();
-    }
-  });
-});
-
 addNewsForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (gateNameInput.value.trim().toLowerCase() !== "gemini") {
@@ -590,7 +556,6 @@ addNewsForm.addEventListener("submit", async (e) => {
   } else {
     const rows = Array.from(batchRowsEl.querySelectorAll(".batch-row"));
     const date = itemDateInput.value || getTodayISO();
-    const slot = itemSlotInput.value || "Morning";
 
     rows.forEach((row, idx) => {
       const title = row.querySelector(".row-title").value.trim();
@@ -606,7 +571,7 @@ addNewsForm.addEventListener("submit", async (e) => {
         details: row.querySelector(".row-details").value.trim(),
         link: row.querySelector(".row-link").value.trim(),
         date,
-        slot,
+        slot: "Daily",
         createdAt: Date.now() + idx,
       });
     });
