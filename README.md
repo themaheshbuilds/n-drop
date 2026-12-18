@@ -1,6 +1,6 @@
-# Daily News
+# n-drop
 
-A Flask web application for logging daily news and notes organized by day and topic, with optional Supabase persistence.
+**N DROP** — A Flask web application for logging daily news and notes organized by day and topic, with optional Supabase persistence.
 
 ## Setup
 

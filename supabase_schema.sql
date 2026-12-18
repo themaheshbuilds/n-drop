@@ -1,4 +1,4 @@
--- Run this in your Supabase SQL Editor to create the tables for Daily News
+-- Run this in your Supabase SQL Editor to create the tables for N DROP
 
 create table if not exists public.entries (
   id text primary key,
