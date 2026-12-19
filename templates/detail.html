@@ -189,7 +189,7 @@
     </footer>
   </div>
   <script src="{{ url_for('static', filename='about-fx.js') }}"></script>
-  <script>
+  <script nonce="{{ csp_nonce }}">
     window.addEventListener("DOMContentLoaded", () => {
       const loader = document.getElementById("appLoader");
       if (loader) {
@@ -203,7 +203,7 @@
         fetch(`/api/preview-image?url=${encodeURIComponent(sourceUrl)}`)
           .then((r) => (r.ok ? r.json() : { image: null }))
           .then((data) => {
-            if (!data?.image) return;
+            if (!data?.image || !/^https?:\/\//i.test(data.image)) return;
             const probe = new Image();
             probe.onload = () => {
               heroImg.src = data.image;

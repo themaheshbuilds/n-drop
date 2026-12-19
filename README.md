@@ -1,8 +1,43 @@
 ![N DROP](static/icons/n-drop-banner.png)
 
-# n-drop
+# N DROP
 
-**N DROP** — A Flask web application for logging and reading daily personalized news, backed by **Supabase** online and **SQLite** (`ndrop.db`) locally.
+**Daily News & Briefing Archive — Zero Bloat, Editorial Focus**
+
+A fast, distraction-free daily news web app built with **Flask**, **Supabase** (online), **SQLite** (`ndrop.db` locally), **Vercel**, **NVIDIA NIM**, and **cron-job.org**, crafted in **Google Antigravity**.
+
+---
+
+## Key Features
+
+- **Editorial Monument-Inspired UI:** Deep maroon (`#760000`), coral-orange (`#f85e34`), warm cream (`#eee3d1`), and obsidian (`#020202`) palette with cinema curtain page transitions and zero emoji clutter.
+- **Curated Homepage & Topic Tabs:**
+  - `ALL`: Shows only `TOP`-tagged stories (`priority >= 85`) by default for a clean daily front page.
+  - `TOP`: Highlights the single highest-priority story of each day.
+  - `WORLD`, `TECHNOLOGY` (`AI Tools`, `Newly Released AI Tools`, `Other News`), `BUSINESS`, `MOVIES` (Telugu -> Hollywood -> Hindi priority), and `GENERAL`.
+  - Live search across all stories, `SHOW MORE` progressive past-day loading, bottom-right card dates, and top-right story dates.
+- **Live Online Preview Images (Zero DB Storage):** `/api/preview-image` lazily resolves `og:image` / `twitter:image` from source articles with `12`-hour CDN caching — nothing stored in SQLite or Supabase.
+- **Story Detail Pages:** Crisp summaries, multi-paragraph breakdowns, and a dark-red **`IMPORTANT POINTS`** callout box with coral bullet dots, plus `IST` logged timestamps.
+- **Hidden Manual Publisher (`/add`):** Unlisted from the main screen and server-verified via `/api/gate/verify` (`ADD_SECRET` env var, or `gemini` fallback locally), supporting both form batch entry and JSON paste.
+- **Hardened Security Posture:** Nonce-based Content Security Policy (`CSP`), SSRF DNS + redirect IP validation on `/api/preview-image`, `http`/`https`-only link sanitization against XSS, rate-limited write/preview/auth endpoints, constant-time secret verification (`CRON_SECRET`, `ADD_SECRET`), `512 KB` payload cap, and Supabase RLS lockdown.
+- **Animated About Me (`/about`):** Equal-height 3x2 editorial card grid with Streamline sharp icons, pointer spotlight tilt, and tap-to-focus modal.
+
+---
+
+## Automated 3-Track Curation (NVIDIA NIM + `cron-job.org`)
+
+| Track | Endpoint | API Key Env Var | Scope |
+|---|---|---|---|
+| **AI & Tech** | `/api/cron/daily-news` | `NVIDIA_NIM_API_KEY` | `24` AI/tech/India-tech feeds (`Technology`) |
+| **World & General** | `/api/cron/daily-news-other` | `NVIDIA_NIM_API_KEY_OTHER` | `10` World, Politics, Business & Science feeds |
+| **Movies** | `/api/cron/daily-news-movies` | `NVIDIA_NIM_API_KEY_MOVIES` | `8` Telugu, Hollywood & Hindi cinema feeds |
+| **Dedupe Cleanup** | `/api/cron/dedupe` | `CRON_SECRET` | Removes past exact/near-duplicate rows (`?dry_run=1` supported) |
+
+- **Deduplication:** Cross-outlet URL normalization, title token-overlap checks, and prompt-level `already_covered_titles` prevent duplicate coverage across batches and tracks.
+- **Rate-Limit & Timeout Safety:** Uses `nvidia/nemotron-3.5-lightning-30b-a3b` (`15s` timeout) with `poolside/laguna-xs-2.1` (`12s` fallback) and `Retry-After` handling (`HTTP 429`).
+- **Email Alerts (Success & Failure):** Sends Gmail SMTP (`smtp.gmail.com:465`) notifications (with Resend fallback) to `ADMIN_EMAIL` when batches succeed or fail.
+
+---
 
 ## Local Setup (SQLite)
 
@@ -10,37 +45,24 @@
    ```bash
    pip install -r requirements.txt
    ```
-2. Run the server (creates `ndrop.db` automatically):
+2. Copy `.env.example` to `.env` (already git-ignored) and fill in your keys (`NVIDIA_NIM_API_KEY`, `NVIDIA_NIM_API_KEY_OTHER`, `NVIDIA_NIM_API_KEY_MOVIES`, `ADMIN_EMAIL`, `SMTP_EMAIL`, `SMTP_PASSWORD`).
+3. Run the server (creates `ndrop.db` automatically):
    ```bash
    python app.py
    ```
    Open `http://127.0.0.1:5000`.
 
-## Online Deployment (Vercel + Supabase)
+---
 
-1. Run `supabase_schema.sql` in your Supabase project's **SQL Editor**.
-2. Set `SUPABASE_URL` and `SUPABASE_KEY` in Vercel -> **Settings -> Environment Variables** and redeploy.
+## Online Deployment (Vercel + Supabase + `cron-job.org`)
 
-## Built-in Daily Automation (Vercel + NVIDIA NIM)
-
-N DROP includes a built-in curation endpoint at `GET /api/cron/daily-news` backed by **NVIDIA NIM** (`poolside/laguna-xs-2.1` by default, with active fallbacks) and 28 RSS/Atom tech, AI, India tech, startup, business, world, and science feeds.
-
-1. Set these Environment Variables in Vercel (**Settings -> Environment Variables**):
-   - `NVIDIA_NIM_API_KEY`: your NVIDIA NIM `nvapi-...` key
-   - `CRON_SECRET` *(optional)*: bearer token sent automatically by Vercel Cron or external schedulers
-   - `NVIDIA_NIM_MODEL` *(optional)*: defaults to `poolside/laguna-xs-2.1`
-2. If your Supabase `entries` table already existed earlier, run:
-   ```sql
-   alter table public.entries add column if not exists priority integer not null default 50;
-   ```
-3. **Scheduling:**
-   - `vercel.json` configures Vercel's built-in once-daily fallback cron (`30 2 * * *`, 08:00 IST — Vercel Hobby plans allow 1 cron/day).
-   - Each call adds a small prioritized batch (default `5` items, up to `30`/day via `?batch=5&cap=30`) so high-priority news stays pinned at the top of that day without hitting free-tier burst limits.
-   - To add a small batch **every hour**, create a free hourly cron on [cron-job.org](https://cron-job.org/) targeting `https://n-drop.vercel.app/api/cron/daily-news` (with header `Authorization: Bearer <CRON_SECRET>` if set).
-
-## Optional Local Paced Runner
-
-Run multiple 5-minute paced batches from any terminal with:
-```bash
-python scripts/daily_news.py --batch 5 --batches 6 --wait 300 --cap 30
-```
+1. Run `supabase_schema.sql` in your Supabase **SQL Editor** (creates tables and enables **Row Level Security** revoking anonymous direct PostgREST access).
+2. Add these Environment Variables in **Vercel -> Settings -> Environment Variables**:
+   - `SUPABASE_URL`, `SUPABASE_KEY` *(use your **service_role / secret** key, not the public anon key, so the server bypasses RLS while public callers stay locked out)*
+   - `NVIDIA_NIM_API_KEY`, `NVIDIA_NIM_API_KEY_OTHER`, `NVIDIA_NIM_API_KEY_MOVIES`
+   - `CRON_SECRET`, `ADD_SECRET` *(strongly recommended for cron + `/add` publisher authentication)*
+   - `ADMIN_EMAIL`, `SMTP_EMAIL`, `SMTP_PASSWORD` *(optional `RESEND_API_KEY`)*
+3. Set up staggered `GET` jobs on `cron-job.org` (timeout `30s`) targeting:
+   - `https://n-drop.vercel.app/api/cron/daily-news?secret=YOUR_CRON_SECRET`
+   - `https://n-drop.vercel.app/api/cron/daily-news-other?secret=YOUR_CRON_SECRET`
+   - `https://n-drop.vercel.app/api/cron/daily-news-movies?secret=YOUR_CRON_SECRET`

@@ -104,7 +104,7 @@
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
   <script src="{{ url_for('static', filename='about-fx.js') }}"></script>
-  <script>
+  <script nonce="{{ csp_nonce }}">
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }

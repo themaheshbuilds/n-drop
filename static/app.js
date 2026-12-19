@@ -2,31 +2,62 @@ const GEMINI_URL = "https://gemini.google.com/";
 const TECH_SUBTOPICS = ["AI Tools", "Newly Released AI Tools", "Other News"];
 const previewImageCache = new Map();
 
+function safeExternalUrl(raw) {
+  if (!raw || typeof raw !== "string") return "";
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {}
+  return "";
+}
+
+function createExternalIconSvg() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("viewBox", "-2 -2 48 48");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "4");
+  path.setAttribute(
+    "d",
+    "M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583"
+  );
+  svg.appendChild(path);
+  return svg;
+}
+
 function loadEntryPreviewImage(url, wrapEl, imgEl) {
-  if (!url || !wrapEl || !imgEl) return;
+  const safePageUrl = safeExternalUrl(url);
+  if (!safePageUrl || !wrapEl || !imgEl) return;
   const applyUrl = (imageUrl) => {
-    if (!imageUrl) return;
+    const safeImg = safeExternalUrl(imageUrl);
+    if (!safeImg) return;
     const probe = new Image();
     probe.onload = () => {
-      imgEl.src = imageUrl;
+      imgEl.src = safeImg;
       wrapEl.classList.remove("hidden");
     };
     probe.onerror = () => wrapEl.classList.add("hidden");
-    probe.src = imageUrl;
+    probe.src = safeImg;
   };
-  if (previewImageCache.has(url)) {
-    applyUrl(previewImageCache.get(url));
+  if (previewImageCache.has(safePageUrl)) {
+    applyUrl(previewImageCache.get(safePageUrl));
     return;
   }
-  fetch(`/api/preview-image?url=${encodeURIComponent(url)}`)
+  fetch(`/api/preview-image?url=${encodeURIComponent(safePageUrl)}`)
     .then((r) => (r.ok ? r.json() : { image: null }))
     .then((data) => {
-      const imgUrl = data?.image || null;
-      previewImageCache.set(url, imgUrl);
+      const imgUrl = safeExternalUrl(data?.image || "");
+      previewImageCache.set(safePageUrl, imgUrl || null);
       applyUrl(imgUrl);
     })
     .catch(() => {
-      previewImageCache.set(url, null);
+      previewImageCache.set(safePageUrl, null);
     });
 }
 
@@ -75,7 +106,11 @@ const closeModalBtn = document.getElementById("closeModalBtn");
 const cancelModalBtn = document.getElementById("cancelModalBtn");
 const addNewsForm = document.getElementById("addNewsForm");
 
+let gateUnlocked = false;
+let verifiedGateKey = "";
+
 const gateNameInput = document.getElementById("gateNameInput");
+const unlockGateBtn = document.getElementById("unlockGateBtn");
 const gateHint = document.getElementById("gateHint");
 const detailsSection = document.getElementById("detailsSection");
 const openGeminiLink = document.getElementById("openGeminiLink");
@@ -160,10 +195,11 @@ function buildEntryElement(item) {
   top.append(nameEl);
   main.appendChild(top);
 
-  if (item.link && item.link.trim()) {
+  const safeSourceUrl = safeExternalUrl(item.link);
+  if (safeSourceUrl) {
     const thumbWrap = document.createElement("div");
     thumbWrap.className = "entry-thumb-wrap hidden";
-    thumbWrap.dataset.sourceUrl = item.link.trim();
+    thumbWrap.dataset.sourceUrl = safeSourceUrl;
     const thumbImg = document.createElement("img");
     thumbImg.className = "entry-thumb";
     thumbImg.alt = item.title || "";
@@ -172,7 +208,7 @@ function buildEntryElement(item) {
     if (previewObserver) {
       previewObserver.observe(li);
     } else {
-      loadEntryPreviewImage(item.link.trim(), thumbWrap, thumbImg);
+      loadEntryPreviewImage(safeSourceUrl, thumbWrap, thumbImg);
     }
   }
 
@@ -192,19 +228,16 @@ function buildEntryElement(item) {
   readMore.textContent = "READ STORY →";
   metaActions.appendChild(readMore);
 
-  if (item.link && item.link.trim()) {
+  if (safeSourceUrl) {
     const linkEl = document.createElement("a");
     linkEl.className = "entry-link";
-    linkEl.href = item.link.trim();
+    linkEl.href = safeSourceUrl;
     linkEl.target = "_blank";
     linkEl.rel = "noopener noreferrer";
     const linkText = document.createElement("span");
     linkText.textContent = "SOURCE";
     linkEl.appendChild(linkText);
-    linkEl.insertAdjacentHTML(
-      "beforeend",
-      `<svg width="12" height="12" viewBox="-2 -2 48 48" fill="none"><path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" /></svg>`
-    );
+    linkEl.appendChild(createExternalIconSvg());
     metaActions.appendChild(linkEl);
   }
 
@@ -237,10 +270,19 @@ function buildEntryElement(item) {
     delBtn.setAttribute("aria-label", `Remove ${item.title}`);
     delBtn.textContent = "×";
     delBtn.addEventListener("click", async () => {
+      const gateKey =
+        verifiedGateKey || window.prompt("Enter publisher access key to remove this archive item:");
+      if (!gateKey || !gateKey.trim()) return;
       const res = await fetch(`/api/entries/${encodeURIComponent(item.id)}`, {
         method: "DELETE",
+        headers: { "X-Ndrop-Gate": gateKey.trim() },
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        window.alert(data.error || "Unauthorized.");
+        return;
+      }
+      verifiedGateKey = gateKey.trim();
       if (data.entries) {
         entries = data.entries;
         renderFeed();
@@ -551,19 +593,58 @@ function normalizeJsonEntries(rawText) {
   return result;
 }
 
+function applyGateUI(unlocked, message = "", isError = false) {
+  gateUnlocked = Boolean(unlocked);
+  if (!gateUnlocked) {
+    verifiedGateKey = "";
+  }
+  if (detailsSection) detailsSection.classList.toggle("hidden", !gateUnlocked);
+  if (submitBtn) submitBtn.disabled = !gateUnlocked;
+  if (gateHint) {
+    gateHint.textContent = message;
+    gateHint.classList.toggle("error", Boolean(isError));
+  }
+}
+
 function updateGateState() {
-  const val = gateNameInput.value.trim().toLowerCase();
-  const isUnlocked = val === "gemini";
+  const val = gateNameInput ? gateNameInput.value.trim() : "";
+  if (!val) {
+    applyGateUI(false, "", false);
+    return;
+  }
+  if (!gateUnlocked || val !== verifiedGateKey) {
+    applyGateUI(false, "Press Enter or click Unlock to verify.", false);
+  }
+}
 
-  detailsSection.classList.toggle("hidden", !isUnlocked);
-  submitBtn.disabled = !isUnlocked;
-
-  if (val.length > 0 && !isUnlocked) {
-    gateHint.textContent = "Invalid name.";
-    gateHint.classList.add("error");
-  } else {
-    gateHint.textContent = "";
-    gateHint.classList.remove("error");
+async function verifyGateKey() {
+  if (!gateNameInput) return false;
+  const candidate = gateNameInput.value.trim();
+  if (!candidate) {
+    applyGateUI(false, "Enter the access key first.", true);
+    gateNameInput.focus();
+    return false;
+  }
+  if (unlockGateBtn) unlockGateBtn.disabled = true;
+  try {
+    const res = await fetch("/api/gate/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: candidate }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      verifiedGateKey = candidate;
+      applyGateUI(true, "Unlocked.", false);
+      return true;
+    }
+    applyGateUI(false, data.error || "Invalid access key.", true);
+    return false;
+  } catch {
+    applyGateUI(false, "Verification failed. Check connection.", true);
+    return false;
+  } finally {
+    if (unlockGateBtn) unlockGateBtn.disabled = false;
   }
 }
 
@@ -573,7 +654,7 @@ function openModal() {
   batchRowsEl.innerHTML = "";
   batchRowsEl.appendChild(createBatchRow());
   setMode("form");
-  updateGateState();
+  applyGateUI(false, "", false);
   addModal.classList.remove("hidden");
   gateNameInput.focus();
 }
@@ -603,7 +684,18 @@ if (addModal) {
   });
 }
 
-if (gateNameInput) gateNameInput.addEventListener("input", updateGateState);
+if (gateNameInput) {
+  gateNameInput.addEventListener("input", updateGateState);
+  gateNameInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !gateUnlocked) {
+      e.preventDefault();
+      verifyGateKey();
+    }
+  });
+}
+if (unlockGateBtn) {
+  unlockGateBtn.addEventListener("click", verifyGateKey);
+}
 
 modeTabEls.forEach((tab) => {
   tab.addEventListener("click", () => {
@@ -689,10 +781,12 @@ if (addNewsForm) {
 
   addNewsForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (gateNameInput.value.trim().toLowerCase() !== "gemini") {
-      updateGateState();
-      gateNameInput.focus();
-      return;
+    if (!gateUnlocked || !verifiedGateKey) {
+      const ok = await verifyGateKey();
+      if (!ok) {
+        gateNameInput.focus();
+        return;
+      }
     }
 
     const addSuccessMsg = document.getElementById("addSuccessMsg");
@@ -749,10 +843,17 @@ if (addNewsForm) {
 
     const res = await fetch("/api/entries", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: newEntries }),
+      headers: {
+        "Content-Type": "application/json",
+        "X-Ndrop-Gate": verifiedGateKey,
+      },
+      body: JSON.stringify({ items: newEntries.slice(0, 25) }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      applyGateUI(false, "Session expired or unauthorized. Re-verify key.", true);
+      return;
+    }
     if (!res.ok) {
       const msg = data.error || `Save failed (HTTP ${res.status}).`;
       if (activeMode === "json") {

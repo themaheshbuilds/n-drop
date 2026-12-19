@@ -173,11 +173,11 @@
             </div>
             <div class="meta-row">
               <dt>AUTOMATION &amp; DEPLOY</dt>
-              <dd>UiPath, Render, Vercel</dd>
+              <dd>Vercel, cron-job.org, NVIDIA NIM</dd>
             </div>
             <div class="meta-row">
               <dt>AI &amp; DEV WORKFLOW</dt>
-              <dd>VS Code, Google Antigravity IDE, AI-assisted coding workflows, MCPs</dd>
+              <dd>Google Antigravity, VS Code</dd>
             </div>
           </dl>
         </article>
@@ -240,7 +240,7 @@
   </div>
 
   <script src="{{ url_for('static', filename='about-fx.js') }}"></script>
-  <script>
+  <script nonce="{{ csp_nonce }}">
     window.addEventListener("DOMContentLoaded", () => {
       const loader = document.getElementById("appLoader");
       if (loader) {

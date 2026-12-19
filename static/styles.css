@@ -1926,3 +1926,24 @@ input[type="search"]::-webkit-search-cancel-button {
   max-height: 340px;
   object-fit: cover;
 }
+
+.gate-input-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.gate-input-row .input {
+  flex: 1;
+}
+
+.gate-status-msg {
+  margin-top: 12px;
+  color: var(--japanese-maple);
+  font-weight: 700;
+}
+
+.btn-link-outline {
+  text-align: center;
+  text-decoration: none;
+}

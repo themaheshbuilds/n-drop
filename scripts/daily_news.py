@@ -30,11 +30,16 @@ def fetch_existing_entries(api_url: str) -> list[dict]:
     return data.get("entries", [])
 
 
-def post_entries(api_url: str, items: list[dict]) -> int:
+def post_entries(api_url: str, items: list[dict], cron_secret: str = "", gate_secret: str = "") -> int:
+    headers = {"Content-Type": "application/json"}
+    if cron_secret:
+        headers["Authorization"] = f"Bearer {cron_secret}"
+    elif gate_secret:
+        headers["X-Ndrop-Gate"] = gate_secret
     req = urllib.request.Request(
         api_url,
         data=json.dumps({"items": items}).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=25) as resp:
@@ -57,6 +62,8 @@ def main() -> None:
 
     api_url = get_setting("N_DROP_API_URL", ROOT_DIR, "https://n-drop.vercel.app/api/entries")
     model = get_setting("NVIDIA_NIM_MODEL", ROOT_DIR) or None
+    cron_secret = get_setting("CRON_SECRET", ROOT_DIR)
+    gate_secret = get_setting("ADD_SECRET", ROOT_DIR) or "gemini"
 
     total_added = 0
     for step in range(max(1, args.batches)):
@@ -86,7 +93,7 @@ def main() -> None:
         if not items:
             print(f"Batch {step + 1}: {result['status']} (today={result['today_count']}/{args.cap}).")
             break
-        posted = post_entries(api_url, items)
+        posted = post_entries(api_url, items, cron_secret=cron_secret, gate_secret=gate_secret)
         total_added += posted
         print(
             f"Batch {step + 1}: added {posted} stories via {result.get('model')} "

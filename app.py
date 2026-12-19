@@ -1,6 +1,10 @@
+import hmac
+import ipaddress
 import json
 import os
 import re
+import secrets
+import socket
 import sqlite3
 import tempfile
 import time
@@ -9,7 +13,7 @@ import urllib.parse
 import urllib.request
 from datetime import date, datetime
 from pathlib import Path
-from flask import Flask, jsonify, render_template, request, send_from_directory
+from flask import Flask, g, jsonify, render_template, request, send_from_directory
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -20,6 +24,47 @@ app = Flask(
 )
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+app.config["MAX_CONTENT_LENGTH"] = 512 * 1024  # 512 KB cap against oversized payload DoS
+
+_RATE_LIMIT_BUCKETS: dict[str, list[float]] = {}
+_ENTRY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _safe_eq(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
+
+def _client_ip() -> str:
+    if os.environ.get("VERCEL"):
+        real_ip = (request.headers.get("X-Real-Ip") or "").strip()
+        if real_ip:
+            return real_ip
+        fwd = (request.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
+        if fwd:
+            return fwd
+    return request.remote_addr or "unknown"
+
+
+def _check_rate_limit(bucket_prefix: str, max_hits: int, window_sec: float) -> bool:
+    """Simple sliding-window per-IP rate limiter returning True when allowed."""
+    now = time.monotonic()
+    key = f"{bucket_prefix}:{_client_ip()}"
+    cutoff = now - window_sec
+    hits = [ts for ts in _RATE_LIMIT_BUCKETS.get(key, ()) if ts > cutoff]
+    if len(hits) >= max_hits:
+        _RATE_LIMIT_BUCKETS[key] = hits
+        return False
+    hits.append(now)
+    _RATE_LIMIT_BUCKETS[key] = hits
+    # Keep dictionary bounded across long-lived processes.
+    if len(_RATE_LIMIT_BUCKETS) > 1000:
+        stale = [k for k, v in _RATE_LIMIT_BUCKETS.items() if not v or v[-1] <= cutoff]
+        for k in stale:
+            _RATE_LIMIT_BUCKETS.pop(k, None)
+    return True
 
 
 def resolve_db_file() -> Path:
@@ -72,8 +117,40 @@ def use_supabase() -> bool:
     return bool(SUPABASE_URL and SUPABASE_KEY)
 
 
+@app.before_request
+def attach_csp_nonce():
+    g.csp_nonce = secrets.token_urlsafe(16)
+
+
+@app.context_processor
+def inject_security_context():
+    return {"csp_nonce": getattr(g, "csp_nonce", "")}
+
+
 @app.after_request
-def disable_cache(response):
+def apply_security_and_cache_headers(response):
+    nonce = getattr(g, "csp_nonce", "")
+    script_src = f"'self' 'nonce-{nonce}'" if nonce else "'self'"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        f"script-src {script_src}; "
+        "style-src 'self' 'unsafe-inline' https://use.typekit.net https://p.typekit.net; "
+        "font-src 'self' https://use.typekit.net https://p.typekit.net data:; "
+        "img-src 'self' https: data:; "
+        "connect-src 'self'; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'none'; "
+        "form-action 'self'"
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=(), payment=()"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    if request.is_secure or os.environ.get("VERCEL"):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
     if request.path == "/api/preview-image":
         return response
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -204,6 +281,26 @@ def safe_priority(value, default: int = 50) -> int:
     return max(1, min(100, parsed))
 
 
+def sanitize_public_link(raw_url: str) -> str:
+    val = (raw_url or "").strip()
+    if not val or len(val) > 1000:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(val)
+    except Exception:
+        return ""
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return ""
+    return val
+
+
+def sanitize_entry_id(raw_id: str) -> str | None:
+    val = (raw_id or "").strip()
+    if not _ENTRY_ID_RE.fullmatch(val):
+        return None
+    return val
+
+
 def row_to_entry(r) -> dict:
     topic, subtopic = normalize_topic_and_subtopic(
         get_col(r, "topic", "General") or "General",
@@ -217,7 +314,7 @@ def row_to_entry(r) -> dict:
         "priority": safe_priority(get_col(r, "priority", 50), 50),
         "description": get_col(r, "description", ""),
         "details": get_col(r, "details", ""),
-        "link": get_col(r, "link", ""),
+        "link": sanitize_public_link(get_col(r, "link", "")),
         "date": get_col(r, "date"),
         "slot": get_col(r, "slot", "Morning") or "Morning",
         "createdAt": get_col(r, "created_at", 0) or 0,
@@ -336,8 +433,11 @@ def add_page():
 
 @app.route("/entry/<entry_id>")
 def entry_detail(entry_id: str):
+    clean_id = sanitize_entry_id(entry_id)
+    if not clean_id:
+        return render_template("detail.html", entry=None, formatted_date="", formatted_created=""), 404
     try:
-        entry = fetch_single_entry(entry_id)
+        entry = fetch_single_entry(clean_id)
     except Exception:
         entry = None
     if entry is None:
@@ -416,25 +516,78 @@ def entry_detail(entry_id: str):
     )
 
 
-def _is_safe_public_url(raw_url: str) -> bool:
-    import ipaddress
+_NAT64_WELL_KNOWN_NET = ipaddress.IPv6Network("64:ff9b::/96")
 
+
+def _is_ip_public(ip_obj) -> bool:
+    if getattr(ip_obj, "ipv4_mapped", None):
+        ip_obj = ip_obj.ipv4_mapped
+    elif isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj in _NAT64_WELL_KNOWN_NET:
+        embedded_v4 = ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF)
+        return _is_ip_public(embedded_v4)
+    return not (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+        or ip_obj.is_unspecified
+        or getattr(ip_obj, "is_site_local", False)
+    )
+
+
+def _is_safe_public_url(raw_url: str, resolve_dns: bool = True) -> bool:
     try:
         parsed = urllib.parse.urlsplit((raw_url or "").strip())
     except Exception:
         return False
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return False
+    if parsed.username or parsed.password:
         return False
     host = (parsed.hostname or "").strip().lower()
-    if not host or host in ("localhost",) or host.endswith((".local", ".internal")):
+    if not host or host in ("localhost", "ip6-localhost") or host.endswith((".local", ".internal", ".localhost")):
+        return False
+    if parsed.port is not None and parsed.port not in (80, 443):
         return False
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
-            return False
+        return _is_ip_public(ip)
     except ValueError:
         pass
+    if not resolve_dns:
+        return True
+    try:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    except socket.gaierror:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        addr = info[4][0]
+        try:
+            if not _is_ip_public(ipaddress.ip_address(addr)):
+                return False
+        except ValueError:
+            return False
     return True
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        if not _is_safe_public_url(resolved, resolve_dns=True):
+            raise urllib.error.HTTPError(resolved, 403, "Blocked unsafe redirect target", headers, fp)
+        count = getattr(req, "_nd_redirects", 0) + 1
+        if count > 3:
+            raise urllib.error.HTTPError(resolved, 403, "Too many redirects", headers, fp)
+        next_req = super().redirect_request(req, fp, code, msg, headers, resolved)
+        if next_req is not None:
+            next_req._nd_redirects = count
+        return next_req
+
+
+_SAFE_URL_OPENER = urllib.request.build_opener(_SafeRedirectHandler())
 
 
 def _extract_meta_image(html_snippet: str, base_url: str) -> str | None:
@@ -450,15 +603,18 @@ def _extract_meta_image(html_snippet: str, base_url: str) -> str | None:
         if match:
             candidate = html_lib.unescape(match.group(1).strip())
             resolved = urllib.parse.urljoin(base_url, candidate)
-            if _is_safe_public_url(resolved):
+            if _is_safe_public_url(resolved, resolve_dns=False):
                 return resolved
     return None
 
 
 @app.route("/api/preview-image", methods=["GET"])
 def preview_image():
+    if not _check_rate_limit("preview_image", max_hits=60, window_sec=60):
+        return jsonify({"image": None, "error": "Rate limit exceeded"}), 429
+
     target_url = (request.args.get("url") or "").strip()
-    if not _is_safe_public_url(target_url):
+    if not _is_safe_public_url(target_url, resolve_dns=True):
         return jsonify({"image": None}), 400
 
     image_url = None
@@ -470,13 +626,16 @@ def preview_image():
                 "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
             },
         )
-        with urllib.request.urlopen(req, timeout=3.5) as resp:
+        with _SAFE_URL_OPENER.open(req, timeout=3.5) as resp:
+            final_url = resp.geturl() or target_url
+            if not _is_safe_public_url(final_url, resolve_dns=True):
+                return jsonify({"image": None}), 400
             ctype = (resp.headers.get("Content-Type") or "").lower()
             if ctype.startswith("image/"):
-                image_url = target_url
+                image_url = final_url
             elif "html" in ctype or not ctype:
                 raw = resp.read(65536).decode("utf-8", errors="replace")
-                image_url = _extract_meta_image(raw, resp.geturl() or target_url)
+                image_url = _extract_meta_image(raw, final_url)
     except Exception:
         image_url = None
 
@@ -497,7 +656,8 @@ def get_entries():
             "storage": "supabase" if use_supabase() else "sqlite",
         })
     except Exception as exc:
-        return jsonify({"error": str(exc), "entries": [], "schedule": {"date": today_iso(), "Morning": False, "Evening": False}}), 502
+        print(f"GET /api/entries failed: {exc}", flush=True)
+        return jsonify({"error": "Failed to load entries.", "entries": [], "schedule": {"date": today_iso(), "Morning": False, "Evening": False}}), 502
 
 
 def safe_int_ts(val, fallback: int) -> int:
@@ -528,20 +688,26 @@ def parse_incoming_payload():
     return payload
 
 
-def build_entry_rows(items: list, now_ms: int | None = None) -> list[dict]:
+def build_entry_rows(items: list, now_ms: int | None = None, allow_custom_ids: bool = True) -> list[dict]:
     ts = now_ms if now_ms is not None else int(time.time() * 1000)
     rows_to_insert = []
-    for idx, item in enumerate(items):
+    for idx, item in enumerate(items[:25]):
         if not isinstance(item, dict):
             continue
-        title = str(item.get("title") or item.get("name") or item.get("headline") or "").strip()
+        title = str(item.get("title") or item.get("name") or item.get("headline") or "").strip()[:180]
         if not title:
             continue
         topic, subtopic = normalize_topic_and_subtopic(
             str(item.get("topic") or item.get("category") or "General"),
             str(item.get("subtopic") or item.get("sub_topic") or ""),
         )
-        entry_id = str(item.get("id") or f"entry-{ts}-{idx}").strip()
+        raw_id = str(item.get("id") or "").strip() if allow_custom_ids else ""
+        clean_id = sanitize_entry_id(raw_id) if raw_id else None
+        entry_id = clean_id or f"entry-{ts}-{idx}-{secrets.token_hex(4)}"
+
+        raw_date = str(item.get("date") or today_iso()).strip()
+        entry_date = raw_date if _ISO_DATE_RE.fullmatch(raw_date) else today_iso()
+
         rows_to_insert.append(
             {
                 "id": entry_id,
@@ -549,11 +715,11 @@ def build_entry_rows(items: list, now_ms: int | None = None) -> list[dict]:
                 "topic": topic,
                 "subtopic": subtopic,
                 "priority": safe_priority(item.get("priority"), 50),
-                "description": str(item.get("description") or item.get("summary") or "").strip(),
-                "details": str(item.get("details") or item.get("notes") or "").strip(),
-                "link": str(item.get("link") or item.get("url") or "").strip(),
-                "date": str(item.get("date") or today_iso()).strip() or today_iso(),
-                "slot": str(item.get("slot") or "Daily").strip() or "Daily",
+                "description": str(item.get("description") or item.get("summary") or "").strip()[:600],
+                "details": str(item.get("details") or item.get("notes") or "").strip()[:8000],
+                "link": sanitize_public_link(str(item.get("link") or item.get("url") or "")),
+                "date": entry_date,
+                "slot": (str(item.get("slot") or "Daily").strip() or "Daily")[:40],
                 "created_at": safe_int_ts(item.get("createdAt") or item.get("created_at"), ts + idx),
             }
         )
@@ -624,13 +790,35 @@ def _is_cron_authorized() -> bool:
     if not expected:
         return True
     auth_header = (request.headers.get("Authorization") or "").strip()
-    if auth_header == f"Bearer {expected}":
+    if _safe_eq(auth_header, f"Bearer {expected}"):
         return True
     header_secret = (request.headers.get("X-Cron-Secret") or "").strip()
-    if header_secret == expected:
+    if _safe_eq(header_secret, expected):
         return True
     query_secret = (request.args.get("secret") or "").strip()
-    return query_secret == expected
+    return _safe_eq(query_secret, expected)
+
+
+def _is_write_authorized() -> tuple[bool, bool]:
+    """Return (is_authorized, is_admin_token) using constant-time secret verification."""
+    from news_curator import get_setting
+
+    cron_secret = get_setting("CRON_SECRET", BASE_DIR)
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    cron_hdr = (request.headers.get("X-Cron-Secret") or "").strip()
+    if cron_secret and (_safe_eq(auth_header, f"Bearer {cron_secret}") or _safe_eq(cron_hdr, cron_secret)):
+        return True, True
+
+    gate_header = (request.headers.get("X-Ndrop-Gate") or "").strip()
+    add_secret = get_setting("ADD_SECRET", BASE_DIR)
+    if add_secret:
+        if _safe_eq(gate_header, add_secret):
+            return True, True
+        return False, False
+
+    if gate_header and _safe_eq(gate_header.lower(), "gemini"):
+        return True, False
+    return False, False
 
 
 def _handle_cron_track(track: str):
@@ -797,7 +985,7 @@ def _handle_cron_track(track: str):
             {
                 "status": "rate_limited",
                 "track": norm_track,
-                "error": str(exc),
+                "error": "Upstream AI provider rate limited. Retry later.",
                 "retry_after": retry_after,
                 "added": 0,
                 "alert_emailed": emailed,
@@ -809,11 +997,11 @@ def _handle_cron_track(track: str):
     except SupabaseError as exc:
         print(f"Cron Supabase failed ({norm_track}): {exc}", flush=True)
         emailed = notify_failure("supabase_error", str(exc))
-        return jsonify({"error": str(exc), "alert_emailed": emailed}), exc.status_code
+        return jsonify({"error": "Database request failed.", "alert_emailed": emailed}), 502
     except Exception as exc:
         print(f"GET /api/cron/daily-news ({norm_track}) failed: {exc}", flush=True)
         emailed = notify_failure("unexpected_error", str(exc))
-        return jsonify({"error": str(exc), "alert_emailed": emailed}), 502
+        return jsonify({"error": "Cron execution failed.", "alert_emailed": emailed}), 502
 
 
 @app.route("/api/cron/daily-news", methods=["GET", "POST"])
@@ -869,13 +1057,39 @@ def cron_dedupe_entries():
             }
         )
     except SupabaseError as exc:
-        return jsonify({"error": str(exc)}), exc.status_code
+        print(f"Cron dedupe Supabase failed: {exc}", flush=True)
+        return jsonify({"error": "Database request failed."}), 502
     except Exception as exc:
-        return jsonify({"error": str(exc)}), 502
+        print(f"Cron dedupe failed: {exc}", flush=True)
+        return jsonify({"error": "Deduplication failed."}), 502
+
+
+@app.route("/api/gate/verify", methods=["POST"])
+def verify_gate():
+    if not _check_rate_limit("gate_verify", max_hits=15, window_sec=300):
+        return jsonify({"ok": False, "error": "Too many attempts. Try again later."}), 429
+
+    from news_curator import get_setting
+
+    payload = request.get_json(silent=True) or {}
+    candidate = str(payload.get("key") or "").strip()
+    add_secret = get_setting("ADD_SECRET", BASE_DIR)
+    if add_secret:
+        ok = _safe_eq(candidate, add_secret)
+    else:
+        ok = _safe_eq(candidate.lower(), "gemini")
+    return jsonify({"ok": ok}), (200 if ok else 401)
 
 
 @app.route("/api/entries", methods=["POST"])
 def add_entries():
+    if not _check_rate_limit("write_entries", max_hits=20, window_sec=60):
+        return jsonify({"error": "Too many requests."}), 429
+
+    authorized, is_admin = _is_write_authorized()
+    if not authorized:
+        return jsonify({"error": "Unauthorized"}), 401
+
     payload = parse_incoming_payload()
     if isinstance(payload, list):
         items = payload
@@ -885,8 +1099,11 @@ def add_entries():
         items = []
     if not items:
         return jsonify({"error": "No items provided"}), 400
+    if len(items) > 25:
+        return jsonify({"error": "Maximum 25 items per request."}), 400
 
-    rows_to_insert = build_entry_rows(items)
+    # Non-admin callers cannot supply arbitrary IDs to overwrite existing stories.
+    rows_to_insert = build_entry_rows(items, allow_custom_ids=is_admin)
     if not rows_to_insert:
         return jsonify({"error": "Each item requires a title."}), 400
 
@@ -896,33 +1113,49 @@ def add_entries():
         return jsonify({"entries": entries}), 201
     except SupabaseError as exc:
         print(f"Supabase POST /api/entries failed: {exc}", flush=True)
-        return jsonify({"error": str(exc)}), exc.status_code
+        return jsonify({"error": "Database save failed."}), 502
     except Exception as exc:
         print(f"POST /api/entries failed: {exc}", flush=True)
-        return jsonify({"error": str(exc)}), 502
+        return jsonify({"error": "Failed to save entries."}), 502
 
 
 @app.route("/api/entries/<entry_id>", methods=["DELETE"])
 def delete_entry(entry_id: str):
+    if not _check_rate_limit("delete_entry", max_hits=20, window_sec=60):
+        return jsonify({"error": "Too many requests."}), 429
+
+    authorized, _ = _is_write_authorized()
+    if not authorized:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    clean_id = sanitize_entry_id(entry_id)
+    if not clean_id:
+        return jsonify({"error": "Invalid entry ID."}), 400
+
     try:
-        target = fetch_single_entry(entry_id)
+        target = fetch_single_entry(clean_id)
         if target and not is_older_than_3_months(target.get("date", "")):
             return jsonify({"error": "Entries from the past 3 months cannot be deleted."}), 403
 
         if use_supabase():
-            supabase_request("DELETE", f"entries?id=eq.{urllib.parse.quote(entry_id)}")
+            supabase_request("DELETE", f"entries?id=eq.{urllib.parse.quote(clean_id)}")
         else:
             with get_db() as conn:
-                conn.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
+                conn.execute("DELETE FROM entries WHERE id = ?", (clean_id,))
 
         entries, _ = fetch_entries_and_schedule()
         return jsonify({"entries": entries})
     except Exception as exc:
-        return jsonify({"error": str(exc)}), 502
+        print(f"DELETE /api/entries/{clean_id} failed: {exc}", flush=True)
+        return jsonify({"error": "Failed to delete entry."}), 502
 
 
 @app.route("/api/schedule", methods=["POST"])
 def update_schedule():
+    authorized, _ = _is_write_authorized()
+    if not authorized:
+        return jsonify({"error": "Unauthorized"}), 401
+
     payload = request.get_json(silent=True) or {}
     slot = payload.get("slot")
     if slot not in ("Morning", "Evening"):
@@ -965,7 +1198,8 @@ def update_schedule():
 
         return jsonify({"schedule": {"date": today, "Morning": morning, "Evening": evening}})
     except Exception as exc:
-        return jsonify({"error": str(exc)}), 502
+        print(f"POST /api/schedule failed: {exc}", flush=True)
+        return jsonify({"error": "Failed to update schedule."}), 502
 
 
 if __name__ == "__main__":

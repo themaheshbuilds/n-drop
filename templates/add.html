@@ -68,15 +68,18 @@
 
         <form id="addNewsForm" novalidate>
           <div id="gateSection">
-            <label class="field-label" for="gateNameInput">NAME</label>
-            <input
-              id="gateNameInput"
-              type="text"
-              class="input"
-              placeholder="Enter name"
-              autocomplete="off"
-              autofocus
-            />
+            <label class="field-label" for="gateNameInput">ACCESS KEY</label>
+            <div class="gate-input-row">
+              <input
+                id="gateNameInput"
+                type="password"
+                class="input"
+                placeholder="Enter access key"
+                autocomplete="off"
+                autofocus
+              />
+              <button id="unlockGateBtn" type="button" class="btn-outline btn-sm">UNLOCK</button>
+            </div>
             <p id="gateHint" class="gate-hint"></p>
           </div>
 
@@ -129,10 +132,10 @@
             </div>
           </div>
 
-          <p id="addSuccessMsg" class="gate-hint hidden" style="margin-top: 12px; color: #760000; font-weight: 700;"></p>
+          <p id="addSuccessMsg" class="gate-hint gate-status-msg hidden"></p>
 
           <div class="modal-footer">
-            <a href="/" class="btn-outline" style="text-align:center; text-decoration:none;">VIEW FEED</a>
+            <a href="/" class="btn-outline btn-link-outline">VIEW FEED</a>
             <button id="submitBtn" type="submit" class="btn-solid" disabled>ADD</button>
           </div>
         </form>

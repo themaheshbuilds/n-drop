@@ -23,3 +23,16 @@ create table if not exists public.schedule (
   morning boolean not null default false,
   evening boolean not null default false
 );
+
+-- ============================================================================
+-- SECURITY LOCKDOWN (REQUIRED FOR PRODUCTION SUPABASE)
+-- Run these statements in Supabase SQL Editor and set Vercel's SUPABASE_KEY
+-- to your Supabase secret/service_role key (NEVER the public anon key).
+-- Leaving RLS disabled lets anyone read your SUPABASE_URL + anon key and
+-- alter/delete rows directly over PostgREST.
+-- ============================================================================
+alter table public.entries enable row level security;
+alter table public.schedule enable row level security;
+
+revoke all on public.entries from anon, authenticated;
+revoke all on public.schedule from anon, authenticated;
