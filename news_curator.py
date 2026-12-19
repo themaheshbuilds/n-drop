@@ -598,7 +598,7 @@ def call_nvidia_nim(
 
     covered_block = ""
     if already_covered_titles:
-        trimmed = [t.strip() for t in already_covered_titles if t and t.strip()][:30]
+        trimmed = [t.strip() for t in already_covered_titles if t and t.strip()][:80]
         if trimmed:
             covered_block = (
                 "Already published today (SKIP any candidate covering these same events, even from a different site):\n"
@@ -854,7 +854,7 @@ def run_curation_batch(
     existing_entries: list[dict],
     api_key: str,
     batch_size: int = 5,
-    daily_cap: int = 30,
+    daily_cap: int | None = None,
     target_date: str | None = None,
     model: str | None = None,
     interests: str | None = None,
@@ -880,22 +880,24 @@ def run_curation_batch(
         track_interests = (interests or os.environ.get("PERSONAL_INTERESTS") or DEFAULT_INTERESTS).strip()
         track_prompt = SYSTEM_PROMPT
 
-    remaining_quota = max(0, daily_cap - today_count)
+    effective_cap = daily_cap if (daily_cap is not None and daily_cap > 0) else None
+    remaining_quota = max(0, effective_cap - today_count) if effective_cap is not None else None
 
-    if remaining_quota <= 0:
+    if remaining_quota is not None and remaining_quota <= 0:
         return {
             "status": "cap_reached",
             "track": norm_track,
             "date": day_iso,
             "today_count": today_count,
-            "daily_cap": daily_cap,
+            "daily_cap": effective_cap,
             "added": 0,
             "items": [],
             "model": None,
             "feed_errors": [],
         }
 
-    effective_batch = max(1, min(batch_size, remaining_quota, 10))
+    cap_bound = remaining_quota if remaining_quota is not None else batch_size
+    effective_batch = max(1, min(batch_size, cap_bound, 10))
     candidates, feed_errors = collect_candidates(existing_entries, feeds=feed_list)
 
     if not candidates:
@@ -904,7 +906,7 @@ def run_curation_batch(
             "track": norm_track,
             "date": day_iso,
             "today_count": today_count,
-            "daily_cap": daily_cap,
+            "daily_cap": effective_cap,
             "added": 0,
             "items": [],
             "model": None,
@@ -943,7 +945,7 @@ def run_curation_batch(
         "track": norm_track,
         "date": day_iso,
         "today_count": today_count,
-        "daily_cap": daily_cap,
+        "daily_cap": effective_cap,
         "candidate_count": len(candidates),
         "added": len(items_to_save),
         "items": items_to_save,

@@ -598,7 +598,6 @@ def _handle_cron_track(track: str):
 
     default_batch_env = "OTHER_NEWS_BATCH_SIZE" if norm_track == "other" else "NEWS_BATCH_SIZE"
     default_cap_env = "OTHER_DAILY_NEWS_CAP" if norm_track == "other" else "DAILY_NEWS_CAP"
-    default_cap_val = 15 if norm_track == "other" else 30
 
     batch_size = _clamp_query_int(
         request.args.get("batch") or get_setting(default_batch_env, BASE_DIR),
@@ -606,12 +605,10 @@ def _handle_cron_track(track: str):
         minimum=1,
         maximum=10,
     )
-    daily_cap = _clamp_query_int(
-        request.args.get("cap") or get_setting(default_cap_env, BASE_DIR),
-        default=default_cap_val,
-        minimum=1,
-        maximum=50,
-    )
+    raw_cap = (request.args.get("cap") or get_setting(default_cap_env, BASE_DIR) or "").strip()
+    daily_cap = _clamp_query_int(raw_cap, default=0, minimum=0, maximum=500) if raw_cap else None
+    if daily_cap is not None and daily_cap <= 0:
+        daily_cap = None
     model = (request.args.get("model") or get_setting("NVIDIA_NIM_MODEL", BASE_DIR) or "").strip() or None
 
     try:
@@ -637,8 +634,18 @@ def _handle_cron_track(track: str):
         new_today_count = result["today_count"] + saved_count
         final_status = "dry_run" if dry_run else ("added" if saved_count else result["status"])
         emailed = False
-        if not dry_run and final_status in ("no_unique_items", "no_new_candidates") and new_today_count < daily_cap:
-            emailed = notify_failure(final_status, f"today_count={new_today_count}/{daily_cap}, candidates={result.get('candidate_count', 0)}")
+        should_alert = (
+            not dry_run
+            and (
+                (final_status == "no_unique_items" and (daily_cap is None or new_today_count < daily_cap))
+                or (final_status == "no_new_candidates" and new_today_count == 0)
+            )
+        )
+        if should_alert:
+            emailed = notify_failure(
+                final_status,
+                f"today_count={new_today_count}/{daily_cap or 'unlimited'}, candidates={result.get('candidate_count', 0)}",
+            )
 
         return jsonify(
             {
@@ -648,7 +655,7 @@ def _handle_cron_track(track: str):
                 "added": saved_count if not dry_run else len(items),
                 "today_count": new_today_count,
                 "daily_cap": daily_cap,
-                "remaining": max(0, daily_cap - new_today_count),
+                "remaining": max(0, daily_cap - new_today_count) if daily_cap is not None else None,
                 "model": result.get("model"),
                 "candidate_count": result.get("candidate_count", 0),
                 "feed_errors_count": len(result.get("feed_errors") or []),
