@@ -961,7 +961,7 @@ def _handle_cron_track(track: str):
         emailed, email_status = notify_failure("missing_api_key", err_msg)
         return jsonify({"error": err_msg, "reason": "missing_api_key", "alert_emailed": emailed, "email_transport": email_status}), 500
 
-    default_batch_val = 2 if norm_track == "movies" else 3
+    default_batch_val = 2
     batch_size = _clamp_query_int(
         request.args.get("batch") or get_setting(default_batch_env, BASE_DIR),
         default=default_batch_val,

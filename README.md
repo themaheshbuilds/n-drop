@@ -124,7 +124,7 @@ N DROP splits news collection into three isolated cron tracks so each domain sta
 | 🧹 **Dedupe Cleanup** | `/api/cron/dedupe` | `CRON_SECRET` | Removes past exact/near-duplicate rows (`?dry_run=1` supported) |
 
 - **Deduplication Engine:** Normalizes publisher URLs (`utm_*` stripped), runs title token-overlap checks against stored entries, and injects `already_covered_titles` into the LLM curation prompt.
-- **Timeout & Rate-Limit Resilience:** Uses `nvidia/nemotron-3.5-lightning-30b-a3b` across all three API tracks (`Technology`, `Movies`, `Other`) with compact pre-ranked candidate pools, `22s` NIM read timeout (`3s` RSS fetches), and `Retry-After` handling on HTTP `429`.
+- **Timeout & Rate-Limit Resilience:** Uses `nvidia/nemotron-3.5-lightning-30b-a3b` over SSE streaming (`stream=True`, `14s` idle chunk timeout, `24s` request budget) with compact `id`-mapped candidate pools across all three API tracks (`Technology`, `Movies`, `Other`) and `Retry-After` handling on HTTP `429`.
 - **Email Notifications:** Dispatches success and failure reports via Gmail SMTP (`smtp.gmail.com:465`, falling back to Resend) to `ADMIN_EMAIL`.
 
 ---

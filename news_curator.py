@@ -122,13 +122,13 @@ Tone & writing rules:
 Output format rules (STRICT):
 Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
 {{
+  "id": integer (EXACT candidate 'id' number copied from the input object),
   "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
   "topic": "Movies",
   "subtopic": "",
   "priority": integer from 1 to 100 (90-100 = Telugu cinema / Tollywood major news; 78-89 = Hollywood / global major film news; 55-77 = Hindi / Bollywood or minor industry updates),
   "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (NEVER start a second line/element outside quotes for IMPORTANT POINTS). Part 1: 1 short paragraph (2-3 crisp sentences) explaining the movie update in simple English (85-90%) with light Tenglish (10-15%). Part 2: 'IMPORTANT POINTS:' followed by 2 to 3 short bullet points (each on a new line starting with '- ').",
-  "link": "EXACT unmodified URL copied from the candidate's link field"
+  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (NEVER start a second line/element outside quotes for IMPORTANT POINTS). Part 1: 1 short paragraph (2-3 crisp sentences) explaining the movie update in simple English (85-90%) with light Tenglish (10-15%). Part 2: 'IMPORTANT POINTS:' followed by 2 to 3 short bullet points (each on a new line starting with '- ')."
 }}
 
 Strict rules:
@@ -140,7 +140,7 @@ Strict rules:
 - Keep details concise — no extensive background or long essays.
 - NEVER use emojis anywhere.
 - NEVER use Telugu Unicode script; Tenglish must use English letters only.
-- NEVER fabricate or modify URLs; copy candidate link verbatim.
+- ALWAYS include exact integer "id" from the candidate list.
 - NEVER mention Mahesh or any personal reader name inside any field.
 """
 
@@ -164,13 +164,13 @@ Tone & writing rules:
 Output format rules (STRICT):
 Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
 {{
+  "id": integer (EXACT candidate 'id' number copied from the input object),
   "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
   "topic": "World" | "Business" | "General",
   "subtopic": "",
   "priority": integer from 1 to 100 (90-100 = biggest India/world/economy headline of the day; 75-89 = major policy/business/science story; 55-74 = solid general awareness story),
   "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (never split IMPORTANT POINTS out of the details string). Part 1: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Part 2: start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story.",
-  "link": "EXACT unmodified URL copied from the candidate's link field"
+  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (never split IMPORTANT POINTS out of the details string). Part 1: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Part 2: start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story."
 }}
 
 Strict rules:
@@ -179,7 +179,7 @@ Strict rules:
 - Prefer breadth across distinct major stories (do not pick 2 articles covering the exact same event).
 - NEVER use emojis anywhere.
 - NEVER use Telugu Unicode script; Tenglish must use English letters only.
-- NEVER fabricate or modify URLs; copy candidate link verbatim.
+- ALWAYS include exact integer "id" from the candidate list.
 - NEVER mention Mahesh or any personal reader name inside any field.
 """
 
@@ -205,13 +205,13 @@ Tone & writing rules:
 Output format rules (STRICT):
 Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
 {{
+  "id": integer (EXACT candidate 'id' number copied from the input object),
   "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
   "topic": "World" | "Technology" | "Business" | "General",
   "subtopic": "AI Tools" | "Newly Released AI Tools" | "Other News" (REQUIRED when topic is "Technology"; "" otherwise),
   "priority": integer from 1 to 100 (90-100 = biggest breaking AI model/tool/India milestone of the day; 75-89 = strong dev/open-weight/research release; 55-74 = useful engineering/startup/world story),
   "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (never split IMPORTANT POINTS out of the details string). Part 1: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Part 2: start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story. Do NOT include any STUDY SPARK section.",
-  "link": "EXACT unmodified URL copied from the candidate's link field"
+  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (never split IMPORTANT POINTS out of the details string). Part 1: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Part 2: start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story. Do NOT include any STUDY SPARK section."
 }}
 
 Strict rules:
@@ -219,7 +219,7 @@ Strict rules:
 - Prefer breadth across major stories (do not pick 2 articles covering the exact same event).
 - NEVER use emojis anywhere.
 - NEVER use Telugu Unicode script; Tenglish must use English letters only.
-- NEVER fabricate or modify URLs; copy candidate link verbatim.
+- ALWAYS include exact integer "id" from the candidate list.
 - NEVER mention Mahesh or any personal reader name inside any field.
 """
 
@@ -637,6 +637,48 @@ def _strip_model_wrappers(raw_text: str) -> str:
     return cleaned
 
 
+def _read_nim_response_text(resp, deadline_monotonic: float) -> str:
+    """Read either SSE streaming chunks or a standard JSON completion response from NIM."""
+    ctype = (resp.headers.get("Content-Type") or "").lower() if getattr(resp, "headers", None) else ""
+    chunks: list[str] = []
+    raw_lines: list[str] = []
+    saw_sse = "text/event-stream" in ctype
+    for raw_line in resp:
+        if time.monotonic() > deadline_monotonic:
+            raise TimeoutError("NVIDIA NIM stream timed out before completion.")
+        line = raw_line.decode("utf-8", errors="replace").strip()
+        if not line:
+            continue
+        if line.startswith("data:"):
+            saw_sse = True
+            data_str = line[5:].strip()
+            if data_str == "[DONE]":
+                break
+            try:
+                evt = json.loads(data_str)
+            except json.JSONDecodeError:
+                continue
+            delta = (evt.get("choices") or [{}])[0].get("delta", {})
+            piece = delta.get("content")
+            if piece:
+                chunks.append(piece)
+        elif not saw_sse:
+            raw_lines.append(line)
+            if sum(len(x) for x in raw_lines) > 262144:
+                break
+    if saw_sse:
+        return "".join(chunks)
+    raw_json = "\n".join(raw_lines)
+    if raw_json:
+        parsed_raw = json.loads(raw_json)
+        return (
+            parsed_raw.get("choices", [{}])[0]
+            .get("message", {})
+            .get("content", "")
+        )
+    return ""
+
+
 def call_nvidia_nim(
     api_key: str,
     candidates: list[dict],
@@ -661,19 +703,18 @@ def call_nvidia_nim(
     compact_candidates = [
         {
             "id": idx + 1,
-            "hint_topic": c["hint_topic"],
-            "hint_subtopic": c["hint_subtopic"],
-            "source_score": c.get("pre_score", c.get("source_weight", 10)),
+            "topic": c["hint_topic"],
+            "subtopic": c["hint_subtopic"],
+            "score": c.get("pre_score", c.get("source_weight", 10)),
             "title": c["title"],
-            "summary": c["summary"],
-            "link": c["link"],
+            "summary": (c.get("summary") or "")[:120],
         }
         for idx, c in enumerate(candidates)
     ]
 
     covered_block = ""
     if already_covered_titles:
-        trimmed = [t.strip() for t in already_covered_titles if t and t.strip()][:40]
+        trimmed = [t.strip() for t in already_covered_titles if t and t.strip()][:30]
         if trimmed:
             covered_block = (
                 "Already published today (SKIP any candidate covering these same events, even from a different site):\n"
@@ -685,7 +726,7 @@ def call_nvidia_nim(
     system_msg = prompt_template.format(batch_size=batch_size, interests=interests)
     user_msg = (
         f"{covered_block}"
-        f"Pick up to {batch_size} highest-priority remaining stories from these candidates "
+        f"Pick up to {batch_size} highest-priority remaining stories by integer 'id' "
         f"and rank them by priority (1-100). Write direct facts in crisp English (85-90%) with light "
         f"Telangana/Andhra Tenglish (10-15%, English letters only). End every item's details with "
         f"'IMPORTANT POINTS:' followed by 2-3 '- ' bullet points (NO 'STUDY SPARK'). "
@@ -701,10 +742,11 @@ def call_nvidia_nim(
 
     for idx_model, candidate_model in enumerate(attempts):
         elapsed_total = time.monotonic() - call_started
-        if idx_model > 0 and elapsed_total >= 12.0:
+        if idx_model > 0 and elapsed_total >= 14.0:
             break
         remaining_budget = max(8.0, 24.0 - elapsed_total)
-        req_timeout = int(min(22.0, remaining_budget)) if idx_model == 0 else int(min(13.0, remaining_budget))
+        # With SSE streaming active, socket read timeout catches idle stalls without dropping slow multi-token bursts.
+        req_timeout = int(min(14.0, remaining_budget)) if idx_model == 0 else int(min(10.0, remaining_budget))
 
         payload = {
             "model": candidate_model,
@@ -714,8 +756,8 @@ def call_nvidia_nim(
             ],
             "temperature": 0.25 if idx_model == 0 else 0.1,
             "top_p": 0.9,
-            "max_tokens": min(1800, max(700, batch_size * 340)),
-            "stream": False,
+            "max_tokens": min(1200, max(500, batch_size * 300)),
+            "stream": True,
         }
         if any(tag in candidate_model.lower() for tag in ("qwen", "nemotron", "glm", "minimax")):
             payload["chat_template_kwargs"] = {"enable_thinking": False}
@@ -724,14 +766,14 @@ def call_nvidia_nim(
             data=json.dumps(payload).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
-                "Accept": "application/json",
+                "Accept": "text/event-stream, application/json",
                 "Authorization": f"Bearer {api_key}",
             },
             method="POST",
         )
         try:
             with urllib.request.urlopen(req, timeout=req_timeout) as resp:
-                raw = json.loads(resp.read().decode("utf-8"))
+                content = _read_nim_response_text(resp, call_started + 24.0)
         except urllib.error.HTTPError as err:
             err_body = err.read().decode("utf-8", errors="replace")
             last_error = RuntimeError(f"NVIDIA NIM HTTP {err.code} ({candidate_model}): {err_body}")
@@ -756,11 +798,6 @@ def call_nvidia_nim(
             last_error = RuntimeError(f"NVIDIA NIM error ({candidate_model}): {exc}")
             continue
 
-        content = (
-            raw.get("choices", [{}])[0]
-            .get("message", {})
-            .get("content", "")
-        )
         cleaned = _repair_orphan_details_points(_strip_model_wrappers(content))
         parsed = None
         try:
@@ -776,7 +813,7 @@ def call_nvidia_nim(
                     break
                 try:
                     obj, end_idx = decoder.raw_decode(cleaned, brace)
-                    if isinstance(obj, dict) and (obj.get("title") or obj.get("link")):
+                    if isinstance(obj, dict) and (obj.get("id") is not None or obj.get("title") or obj.get("link")):
                         salvaged.append(obj)
                     pos = end_idx
                 except json.JSONDecodeError:
@@ -809,6 +846,7 @@ def normalize_curated_entries(
 ) -> list[dict]:
     """Validate curated entries, enforce exact candidate URLs, dedupe, and sort by priority."""
     ts_base = now_ms if now_ms is not None else int(time.time() * 1000)
+    by_id = {idx + 1: c for idx, c in enumerate(candidates)}
     by_norm_link = {normalize_url(c["link"]): c for c in candidates if c.get("link")}
     by_norm_title = {normalize_title_key(c["title"]): c for c in candidates if c.get("title")}
 
@@ -824,10 +862,17 @@ def normalize_curated_entries(
         if not isinstance(item, dict):
             continue
 
+        raw_id = item.get("id")
+        try:
+            parsed_id = int(raw_id) if raw_id is not None and str(raw_id).strip() != "" else None
+        except (TypeError, ValueError):
+            parsed_id = None
         raw_link = str(item.get("link") or item.get("url") or "").strip()
         raw_title = sanitize_text(str(item.get("title") or item.get("name") or "").strip())
-        matched_candidate = by_norm_link.get(normalize_url(raw_link)) or by_norm_title.get(
-            normalize_title_key(raw_title)
+        matched_candidate = (
+            by_id.get(parsed_id)
+            or by_norm_link.get(normalize_url(raw_link))
+            or by_norm_title.get(normalize_title_key(raw_title))
         )
         if not matched_candidate and allow_shared_source_url and raw_link:
             norm_raw = normalize_url(raw_link)
@@ -1260,7 +1305,7 @@ def run_curation_batch(
 
     cap_bound = remaining_quota if remaining_quota is not None else batch_size
     effective_batch = max(1, min(batch_size, cap_bound, 10))
-    candidate_limit = max(8, min(14, effective_batch * 4))
+    candidate_limit = max(6, min(10, effective_batch * 3))
     candidates, feed_errors = collect_candidates(
         existing_entries, feeds=feed_list, max_candidates=candidate_limit
     )
