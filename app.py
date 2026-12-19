@@ -719,6 +719,26 @@ def _handle_cron_track(track: str):
                 final_status,
                 f"today_count={new_today_count}/{daily_cap or 'unlimited'}, candidates={result.get('candidate_count', 0)}",
             )
+        elif not dry_run and saved_count > 0:
+            lines = [
+                f"- [{it['priority']}] {it['topic']}: {it['title']}\n  https://n-drop.vercel.app/entry/{it['id']}"
+                for it in items
+            ]
+            ok, transport = send_alert_email(
+                subject=f"[N DROP] {track_label} added {saved_count} {'story' if saved_count == 1 else 'stories'} ({result['date']})",
+                body=(
+                    f"N DROP hourly job succeeded.\n\n"
+                    f"Track: {track_label} ({norm_track})\n"
+                    f"Model: {result.get('model')}\n"
+                    f"Added: {saved_count} (Today total for track: {new_today_count})\n\n"
+                    + "\n".join(lines)
+                    + "\n\nView feed: https://n-drop.vercel.app"
+                ),
+                base_dir=BASE_DIR,
+            )
+            if not ok:
+                print(f"Success email failed ({transport})", flush=True)
+            emailed = ok
 
         return jsonify(
             {
@@ -732,6 +752,7 @@ def _handle_cron_track(track: str):
                 "model": result.get("model"),
                 "candidate_count": result.get("candidate_count", 0),
                 "feed_errors_count": len(result.get("feed_errors") or []),
+                "emailed": emailed,
                 "alert_emailed": emailed,
                 "items": [
                     {
