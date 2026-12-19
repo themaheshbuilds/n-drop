@@ -688,7 +688,7 @@ def _handle_cron_track(track: str):
 
     batch_size = _clamp_query_int(
         request.args.get("batch") or get_setting(default_batch_env, BASE_DIR),
-        default=3,
+        default=2 if norm_track == "movies" else 3,
         minimum=1,
         maximum=10,
     )

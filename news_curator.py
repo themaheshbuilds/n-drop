@@ -90,24 +90,26 @@ OTHER_RSS_FEEDS: list[tuple[str, str, str, int]] = [
 ]
 
 MOVIES_RSS_FEEDS: list[tuple[str, str, str, int]] = [
-    ("Movies", "", "https://indianexpress.com/section/entertainment/telugu/feed/", 17),
-    ("Movies", "", "https://www.thehindu.com/entertainment/movies/feeder/default.rss", 16),
-    ("Movies", "", "https://indianexpress.com/section/entertainment/feed/", 15),
-    ("Movies", "", "https://variety.com/v/film/feed/", 15),
-    ("Movies", "", "https://deadline.com/category/film/feed/", 14),
-    ("Movies", "", "https://www.hollywoodreporter.com/c/movies/feed/", 14),
-    ("Movies", "", "https://www.bollywoodhungama.com/rss/news.xml", 12),
-    ("Movies", "", "https://collider.com/feed/", 12),
+    ("Movies", "", "https://indianexpress.com/section/entertainment/telugu/feed/", 22),
+    ("Movies", "", "https://www.thehindu.com/entertainment/movies/feeder/default.rss", 18),
+    ("Movies", "", "https://variety.com/v/film/feed/", 16),
+    ("Movies", "", "https://deadline.com/category/film/feed/", 15),
+    ("Movies", "", "https://www.hollywoodreporter.com/c/movies/feed/", 15),
+    ("Movies", "", "https://collider.com/feed/", 14),
+    ("Movies", "", "https://indianexpress.com/section/entertainment/feed/", 11),
+    ("Movies", "", "https://www.bollywoodhungama.com/rss/news.xml", 9),
 ]
 
 MOVIES_INTERESTS = (
-    "College student in Hyderabad, India who follows Telugu (Tollywood), Indian cinema, and major global/Hollywood films: "
-    "big theatrical releases, OTT premiere dates, trailers, box office milestones, director/actor announcements, and film industry craft. "
+    "College student in Hyderabad, India. Strict film industry priority order: "
+    "1) HIGHEST PRIORITY: Telugu cinema / Tollywood (major releases, trailers, box office, pan-India Telugu films, director/actor updates); "
+    "2) SECOND PRIORITY: Hollywood / global films (big theatrical releases, trailers, studios, streaming premieres); "
+    "3) THIRD PRIORITY: Hindi / Bollywood cinema (only major releases or notable updates). "
     "Skip petty celebrity gossip, paparazzi rumours, and clickbait."
 )
 
-MOVIES_SYSTEM_PROMPT = """You are a sharp friend giving the top daily MOVIES & FILM INDUSTRY updates (Tollywood, Indian Cinema, Hollywood, Streaming).
-Given a pool of candidate headlines not yet added today, pick the {batch_size} HIGHEST-SIGNAL, NON-DUPLICATE movie stories remaining and rank each by real-world buzz and importance for today.
+MOVIES_SYSTEM_PROMPT = """You are a sharp friend giving the top daily MOVIES & FILM INDUSTRY updates with strict regional priority: Telugu cinema first, then Hollywood, then Hindi.
+Given a pool of candidate headlines not yet added today, pick the {batch_size} HIGHEST-SIGNAL, NON-DUPLICATE movie stories remaining and rank each strictly using the priority order below.
 
 Reader focus: {interests}
 
@@ -121,9 +123,9 @@ Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences
   "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
   "topic": "Movies",
   "subtopic": "",
-  "priority": integer from 1 to 100 (90-100 = major Telugu/Indian/global blockbuster release, trailer, or box-office milestone; 75-89 = notable OTT premiere, casting, or review; 55-74 = solid film industry update),
+  "priority": integer from 1 to 100 (90-100 = Telugu cinema / Tollywood major news; 78-89 = Hollywood / global major film news; 55-77 = Hindi / Bollywood or minor industry updates),
   "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Clear multi-part text separated by \\n\\n. First: 1-2 short, easy-to-understand paragraphs explaining what happened and why film fans care in crisp English (85-90%) with light natural Tenglish (10-15%). Last section MUST start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering key facts (release date, cast/director, platform, or numbers).",
+  "details": "Keep it brief and direct (avoid lengthy writeups). First: 1 short paragraph (2-3 crisp sentences) explaining the movie update in simple English (85-90%) with light Tenglish (10-15%). Last section MUST start with 'IMPORTANT POINTS:' followed by 2 to 3 short bullet points (each on a new line starting with '- ').",
   "link": "EXACT unmodified URL copied from the candidate's link field"
 }}
 
@@ -131,6 +133,9 @@ Strict rules:
 - ALWAYS use topic "Movies" and subtopic "".
 - Sort the returned JSON array from highest priority to lowest priority.
 - Prefer breadth across distinct movies/stories (do not pick 2 articles covering the exact same film event).
+- Skip any item based only on X/Twitter, Instagram, or social-media rumours/fan posts.
+- ONLY state facts (release dates, cast, directors, OTT platforms, box-office numbers) explicitly present in the candidate title/summary. Never guess or invent missing details.
+- Keep details concise — no extensive background or long essays.
 - NEVER use emojis anywhere.
 - NEVER use Telugu Unicode script; Tenglish must use English letters only.
 - NEVER fabricate or modify URLs; copy candidate link verbatim.
@@ -932,6 +937,50 @@ def send_alert_email(
     return False, "No working email transport configured"
 
 
+def _fetch_article_meta_summary(url: str, timeout: float = 1.8) -> str:
+    """Quickly fetch first 24KB of an article to extract verified og:description/description meta text."""
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; N-DROP-Movies/1.0)"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "html" not in ctype and ctype:
+                return ""
+            snippet = resp.read(24576).decode("utf-8", errors="replace")
+    except Exception:
+        return ""
+
+    for pat in (
+        r'<meta[^>]+(?:property|name)=["\'](?:og:description|twitter:description|description)["\'][^>]+content=["\']([^"\']+)["\']',
+        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:description|twitter:description|description)["\']',
+    ):
+        match = re.search(pat, snippet, flags=re.IGNORECASE)
+        if match:
+            cleaned = sanitize_text(strip_html(match.group(1)))
+            if len(cleaned) >= 40:
+                return cleaned[:360]
+    return ""
+
+
+def _enrich_top_candidates(candidates: list[dict], max_items: int = 8) -> None:
+    """Enrich top candidate summaries in parallel using fast web meta descriptions."""
+    targets = candidates[:max_items]
+    if not targets:
+        return
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        future_map = {pool.submit(_fetch_article_meta_summary, c["link"]): c for c in targets}
+        for future in as_completed(future_map):
+            cand = future_map[future]
+            try:
+                meta_desc = future.result()
+                if meta_desc and len(meta_desc) > len(cand.get("summary") or ""):
+                    cand["summary"] = meta_desc
+            except Exception:
+                pass
+
+
 def run_curation_batch(
     existing_entries: list[dict],
     api_key: str,
@@ -1002,6 +1051,9 @@ def run_curation_batch(
             "model": None,
             "feed_errors": feed_errors,
         }
+
+    if norm_track == "movies":
+        _enrich_top_candidates(candidates, max_items=8)
 
     already_today = [
         str(e.get("title") or "").strip()
