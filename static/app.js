@@ -145,6 +145,13 @@ function buildEntryElement(item) {
     metaActions.appendChild(linkEl);
   }
 
+  if (Number(item.priority ?? 50) >= 85) {
+    const priorityBadge = document.createElement("span");
+    priorityBadge.className = "priority-badge";
+    priorityBadge.textContent = "TOP";
+    metaActions.prepend(priorityBadge);
+  }
+
   main.appendChild(metaActions);
 
   li.appendChild(main);
@@ -176,7 +183,7 @@ function renderFeed() {
   const q = searchQuery.trim().toLowerCase();
   const filtered = entries
     .filter((entry) => {
-      if (activeTopic !== "all" && entry.topic !== activeTopic) return false;
+      if (activeTopic !== "all" && activeTopic !== "top" && entry.topic !== activeTopic) return false;
       if (activeTopic === "Technology" && activeSubtopic !== "all") {
         const sub = entry.subtopic || "Other News";
         if (sub !== activeSubtopic) return false;
@@ -192,20 +199,33 @@ function renderFeed() {
     })
     .sort((a, b) => {
       if (a.date !== b.date) return b.date.localeCompare(a.date);
+      const priDiff = (Number(b.priority ?? 50) || 50) - (Number(a.priority ?? 50) || 50);
+      if (priDiff !== 0) return priDiff;
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
 
-  if (filtered.length === 0) {
+  const displayEntries = (() => {
+    if (activeTopic !== "top") return filtered;
+    const seenDates = new Set();
+    return filtered.filter((entry) => {
+      if (seenDates.has(entry.date)) return false;
+      seenDates.add(entry.date);
+      return true;
+    });
+  })();
+
+  if (displayEntries.length === 0) {
     notesFeedEl.innerHTML = `<div class="empty-state">No entries yet.</div>`;
     return;
   }
 
   const byDay = new Map();
-  for (const entry of filtered) {
+  for (const entry of displayEntries) {
     if (!byDay.has(entry.date)) byDay.set(entry.date, new Map());
     const byTopic = byDay.get(entry.date);
-    if (!byTopic.has(entry.topic)) byTopic.set(entry.topic, []);
-    byTopic.get(entry.topic).push(entry);
+    const groupKey = activeTopic === "top" ? `TOP · ${entry.topic}` : entry.topic;
+    if (!byTopic.has(groupKey)) byTopic.set(groupKey, []);
+    byTopic.get(groupKey).push(entry);
   }
 
   notesFeedEl.innerHTML = "";
@@ -477,39 +497,45 @@ function closeModal() {
   addModal.classList.add("hidden");
 }
 
-addNewsBtn.addEventListener("click", openModal);
-closeModalBtn.addEventListener("click", closeModal);
-cancelModalBtn.addEventListener("click", closeModal);
-openGeminiLink.addEventListener("click", () => {
-  window.open(GEMINI_URL, "_blank", "noopener,noreferrer");
-});
+if (addNewsBtn) addNewsBtn.addEventListener("click", openModal);
+if (closeModalBtn) closeModalBtn.addEventListener("click", closeModal);
+if (cancelModalBtn) cancelModalBtn.addEventListener("click", closeModal);
+if (openGeminiLink) {
+  openGeminiLink.addEventListener("click", () => {
+    window.open(GEMINI_URL, "_blank", "noopener,noreferrer");
+  });
+}
 
-addModal.addEventListener("click", (e) => {
-  if (e.target === addModal) closeModal();
-});
+if (addModal) {
+  addModal.addEventListener("click", (e) => {
+    if (e.target === addModal) closeModal();
+  });
 
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !addModal.classList.contains("hidden")) {
-    closeModal();
-  }
-});
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !addModal.classList.contains("hidden")) {
+      closeModal();
+    }
+  });
+}
 
-gateNameInput.addEventListener("input", updateGateState);
+if (gateNameInput) gateNameInput.addEventListener("input", updateGateState);
 
 modeTabEls.forEach((tab) => {
   tab.addEventListener("click", () => {
     setMode(tab.dataset.mode);
-    if (tab.dataset.mode === "json") {
+    if (tab.dataset.mode === "json" && jsonInputEl) {
       jsonInputEl.focus();
     }
   });
 });
 
-addRowBtn.addEventListener("click", () => {
-  const row = createBatchRow();
-  batchRowsEl.appendChild(row);
-  row.querySelector(".row-title").focus();
-});
+if (addRowBtn) {
+  addRowBtn.addEventListener("click", () => {
+    const row = createBatchRow();
+    batchRowsEl.appendChild(row);
+    row.querySelector(".row-title").focus();
+  });
+}
 
 navItemEls.forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -521,7 +547,7 @@ navItemEls.forEach((btn) => {
       b.classList.toggle("active", active);
       b.setAttribute("aria-selected", String(active));
     });
-    techSubbar.classList.toggle("hidden", activeTopic !== "Technology");
+    if (techSubbar) techSubbar.classList.toggle("hidden", activeTopic !== "Technology");
     subnavItemEls.forEach((s) => {
       const isAll = s.dataset.subtopic === "all";
       s.classList.toggle("active", isAll);
@@ -544,88 +570,119 @@ subnavItemEls.forEach((btn) => {
   });
 });
 
-searchInputEl.addEventListener("input", (e) => {
-  searchQuery = e.target.value;
-  renderFeed();
-});
-
-addNewsForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (gateNameInput.value.trim().toLowerCase() !== "gemini") {
-    updateGateState();
-    gateNameInput.focus();
-    return;
-  }
-
-  let newEntries = [];
-
-  if (activeMode === "json") {
-    const raw = jsonInputEl.value.trim();
-    if (!raw) {
-      jsonErrorEl.textContent = "Paste JSON before adding.";
-      jsonErrorEl.classList.remove("hidden");
-      jsonInputEl.focus();
-      return;
-    }
-    try {
-      newEntries = normalizeJsonEntries(raw);
-      jsonErrorEl.classList.add("hidden");
-    } catch (err) {
-      jsonErrorEl.textContent = err.message;
-      jsonErrorEl.classList.remove("hidden");
-      jsonInputEl.focus();
-      return;
-    }
-  } else {
-    const rows = Array.from(batchRowsEl.querySelectorAll(".batch-row"));
-    const date = itemDateInput.value || getTodayISO();
-
-    rows.forEach((row, idx) => {
-      const title = row.querySelector(".row-title").value.trim();
-      if (!title) return;
-      const topic = row.querySelector(".row-topic").value;
-      const subtopic = topic === "Technology" ? row.querySelector(".row-subtopic").value : "";
-      newEntries.push({
-        id: `entry-${Date.now()}-${idx}`,
-        title,
-        topic,
-        subtopic,
-        description: row.querySelector(".row-desc").value.trim(),
-        details: row.querySelector(".row-details").value.trim(),
-        link: row.querySelector(".row-link").value.trim(),
-        date,
-        slot: "Daily",
-        createdAt: Date.now() + idx,
-      });
-    });
-
-    if (newEntries.length === 0) {
-      const firstTitle = batchRowsEl.querySelector(".row-title");
-      if (firstTitle) firstTitle.focus();
-      return;
-    }
-  }
-
-  const res = await fetch("/api/entries", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items: newEntries }),
+if (searchInputEl) {
+  searchInputEl.addEventListener("input", (e) => {
+    searchQuery = e.target.value;
+    renderFeed();
   });
-  const data = await res.json();
-  if (!res.ok) {
-    const msg = data.error || `Save failed (HTTP ${res.status}).`;
-    if (activeMode === "json") {
-      jsonErrorEl.textContent = msg;
-      jsonErrorEl.classList.remove("hidden");
-    } else {
-      gateHint.textContent = msg;
-      gateHint.classList.add("error");
-    }
-    return;
-  }
-  entries = data.entries || entries;
-  closeModal();
-  renderFeed();
-});
+}
 
-fetchInitialData();
+if (addNewsForm) {
+  if (!addModal) {
+    if (itemDateInput) itemDateInput.value = getTodayISO();
+    if (batchRowsEl && batchRowsEl.children.length === 0) {
+      batchRowsEl.appendChild(createBatchRow());
+    }
+    setMode("form");
+    updateGateState();
+  }
+
+  addNewsForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (gateNameInput.value.trim().toLowerCase() !== "gemini") {
+      updateGateState();
+      gateNameInput.focus();
+      return;
+    }
+
+    const addSuccessMsg = document.getElementById("addSuccessMsg");
+    if (addSuccessMsg) addSuccessMsg.classList.add("hidden");
+
+    let newEntries = [];
+
+    if (activeMode === "json") {
+      const raw = jsonInputEl.value.trim();
+      if (!raw) {
+        jsonErrorEl.textContent = "Paste JSON before adding.";
+        jsonErrorEl.classList.remove("hidden");
+        jsonInputEl.focus();
+        return;
+      }
+      try {
+        newEntries = normalizeJsonEntries(raw);
+        jsonErrorEl.classList.add("hidden");
+      } catch (err) {
+        jsonErrorEl.textContent = err.message;
+        jsonErrorEl.classList.remove("hidden");
+        jsonInputEl.focus();
+        return;
+      }
+    } else {
+      const rows = Array.from(batchRowsEl.querySelectorAll(".batch-row"));
+      const date = itemDateInput.value || getTodayISO();
+
+      rows.forEach((row, idx) => {
+        const title = row.querySelector(".row-title").value.trim();
+        if (!title) return;
+        const topic = row.querySelector(".row-topic").value;
+        const subtopic = topic === "Technology" ? row.querySelector(".row-subtopic").value : "";
+        newEntries.push({
+          id: `entry-${Date.now()}-${idx}`,
+          title,
+          topic,
+          subtopic,
+          description: row.querySelector(".row-desc").value.trim(),
+          details: row.querySelector(".row-details").value.trim(),
+          link: row.querySelector(".row-link").value.trim(),
+          date,
+          slot: "Daily",
+          createdAt: Date.now() + idx,
+        });
+      });
+
+      if (newEntries.length === 0) {
+        const firstTitle = batchRowsEl.querySelector(".row-title");
+        if (firstTitle) firstTitle.focus();
+        return;
+      }
+    }
+
+    const res = await fetch("/api/entries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: newEntries }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      const msg = data.error || `Save failed (HTTP ${res.status}).`;
+      if (activeMode === "json") {
+        jsonErrorEl.textContent = msg;
+        jsonErrorEl.classList.remove("hidden");
+      } else {
+        gateHint.textContent = msg;
+        gateHint.classList.add("error");
+      }
+      return;
+    }
+    entries = data.entries || entries;
+    if (addModal) {
+      closeModal();
+      renderFeed();
+    } else {
+      if (activeMode === "json") {
+        jsonInputEl.value = "";
+      } else if (batchRowsEl) {
+        batchRowsEl.innerHTML = "";
+        batchRowsEl.appendChild(createBatchRow());
+      }
+      if (addSuccessMsg) {
+        addSuccessMsg.textContent = `Added ${newEntries.length} ${newEntries.length === 1 ? "entry" : "entries"} successfully.`;
+        addSuccessMsg.classList.remove("hidden");
+      }
+    }
+  });
+}
+
+if (notesFeedEl) {
+  fetchInitialData();
+}

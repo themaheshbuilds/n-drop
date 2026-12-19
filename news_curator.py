@@ -1,0 +1,803 @@
+"""Shared RSS/Atom collector and NVIDIA NIM news curator for N DROP."""
+
+from __future__ import annotations
+
+import email.utils
+import html
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+NVIDIA_NIM_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
+DEFAULT_NIM_MODEL = "poolside/laguna-xs-2.1"
+FALLBACK_NIM_MODELS = (
+    "poolside/laguna-xs-2.1",
+    "qwen/qwen4-35b-a3b",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "thinkingmachines/inkling-2-mini",
+)
+
+
+class RateLimitError(RuntimeError):
+    """Raised when NVIDIA NIM rate-limits requests across all retry/fallback attempts."""
+
+    def __init__(self, message: str, retry_after: int | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+VALID_TOPICS = ("World", "Technology", "Business", "General")
+TECH_SUBTOPICS = ("AI Tools", "Newly Released AI Tools", "Other News")
+TOPIC_LOOKUP = {t.lower(): t for t in VALID_TOPICS}
+SUBTOPIC_LOOKUP = {s.lower(): s for s in TECH_SUBTOPICS}
+
+# (hint_topic, hint_subtopic, feed_url, source_weight)
+RSS_FEEDS: list[tuple[str, str, str, int]] = [
+    ("Technology", "Newly Released AI Tools", "https://openai.com/news/rss.xml", 18),
+    ("Technology", "Newly Released AI Tools", "https://deepmind.google/blog/rss.xml", 18),
+    ("Technology", "Newly Released AI Tools", "https://blog.google/innovation-and-ai/technology/ai/rss/", 16),
+    ("Technology", "Other News", "https://research.google/blog/rss/", 14),
+    ("Technology", "Newly Released AI Tools", "https://mistral.ai/news/rss", 17),
+    ("Technology", "Other News", "https://blogs.nvidia.com/feed/", 14),
+    ("Technology", "AI Tools", "https://aws.amazon.com/blogs/machine-learning/feed/", 12),
+    ("Technology", "Other News", "https://blog.cloudflare.com/rss/", 13),
+    ("Technology", "Other News", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", 12),
+    ("Technology", "Other News", "https://arstechnica.com/ai/feed/", 13),
+    ("Technology", "Other News", "https://www.wired.com/feed/tag/ai/latest/rss", 11),
+    ("Technology", "Other News", "https://www.technologyreview.com/topic/artificial-intelligence/feed", 13),
+    ("Technology", "Other News", "https://news.mit.edu/rss/topic/artificial-intelligence2", 12),
+    ("Technology", "Newly Released AI Tools", "https://the-decoder.com/feed/", 13),
+    ("Technology", "AI Tools", "https://www.marktechpost.com/feed/", 12),
+    ("Technology", "Other News", "https://rss.arxiv.org/rss/cs.AI", 11),
+    ("Technology", "Other News", "https://bair.berkeley.edu/blog/feed.xml", 12),
+    ("Technology", "AI Tools", "https://magazine.sebastianraschka.com/feed", 15),
+    ("Technology", "Other News", "https://indianexpress.com/section/technology/feed/", 14),
+    ("Technology", "Other News", "https://www.thehindu.com/sci-tech/technology/feeder/default.rss", 14),
+    ("Technology", "AI Tools", "https://huggingface.co/blog/feed.xml", 17),
+    ("Technology", "AI Tools", "https://simonwillison.net/atom/everything/", 16),
+    ("Technology", "Other News", "https://hnrss.org/frontpage?count=12", 13),
+    ("Technology", "Newly Released AI Tools", "https://techcrunch.com/category/artificial-intelligence/feed/", 13),
+    ("Business", "", "https://techcrunch.com/category/startups/feed/", 10),
+    ("Business", "", "https://feeds.bbci.co.uk/news/business/rss.xml", 8),
+    ("World", "", "https://feeds.bbci.co.uk/news/world/rss.xml", 8),
+    ("General", "", "https://www.sciencedaily.com/rss/top/science.xml", 9),
+]
+
+DEFAULT_INTERESTS = (
+    "2nd-year B.Tech CSE student & builder in Telangana, India, passionate about lightweight open-weight LLMs, "
+    "local model fine-tuning, agentic automation workflows, coding tools, and SWE internship prep. "
+    "Core CS focus: Machine Learning (ML), DBMS, Computer Organization & Architecture (COA), and DSA. "
+    "Highest priority: major AI model launches, newly released AI tools, open-weight small/efficient LLMs, "
+    "AI agents, developer/automation tooling, coding workflows, and India tech policy/ecosystem updates. "
+    "Secondary priority: startups, cybersecurity, hardware/chips, and 1-2 major World/Science stories worth knowing. "
+    "Skip hype, clickbait, duplicate headlines, minor corporate PR, and unconfirmed teasers."
+)
+
+SYSTEM_PROMPT = """You are a tech-savvy friend giving the top AI and tech news updates.
+Given a pool of candidate headlines not yet added today, pick the {batch_size} HIGHEST-SIGNAL, NON-DUPLICATE stories remaining and rank each by real-world importance for today.
+
+Reader focus: {interests}
+
+Tone & writing rules:
+- Write mostly in crisp, simple English (85-90%), with light Telangana/Andhra Tenglish sprinkled in naturally just for vibe (10-15%, strictly in English letters — e.g. 'simple ga cheppalante', 'real-world scene', 'baga useful'). NEVER use Telugu script.
+- Direct facts only. No hype, no fluff, no emojis, no intro/outro, no robotic corporate tone.
+
+Output format rules (STRICT):
+Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
+{{
+  "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
+  "topic": "World" | "Technology" | "Business" | "General",
+  "subtopic": "AI Tools" | "Newly Released AI Tools" | "Other News" (REQUIRED when topic is "Technology"; "" otherwise),
+  "priority": integer from 1 to 100 (90-100 = biggest breaking AI model/tool/India milestone of the day; 75-89 = strong dev/open-weight/research release; 55-74 = useful engineering/startup/world story),
+  "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
+  "details": "Clear multi-part text separated by \\n\\n. First: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Last section MUST start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story. Do NOT include any STUDY SPARK section.",
+  "link": "EXACT unmodified URL copied from the candidate's link field"
+}}
+
+Strict rules:
+- Sort the returned JSON array from highest priority to lowest priority.
+- Prefer breadth across major stories (do not pick 2 articles covering the exact same event).
+- NEVER use emojis anywhere.
+- NEVER use Telugu Unicode script; Tenglish must use English letters only.
+- NEVER fabricate or modify URLs; copy candidate link verbatim.
+- NEVER mention Mahesh or any personal reader name inside any field.
+"""
+
+_TRACKING_QUERY_PARAMS = {
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "ref",
+    "source",
+}
+
+_FORBIDDEN_NAME_RE = re.compile(r"\b(?:vilasagaram|mahesh)\b", re.IGNORECASE)
+_TELUGU_SCRIPT_RE = re.compile(r"[\u0c00-\u0c7f]+")
+_EMOJI_RE = re.compile(
+    "["
+    "\U0001f300-\U0001faff"
+    "\U00002600-\U000027bf"
+    "\U0000fe00-\U0000fe0f"
+    "\U0001f1e0-\U0001f1ff"
+    "]+",
+    flags=re.UNICODE,
+)
+
+
+def ist_today_iso(now: datetime | None = None) -> str:
+    current = now or datetime.now(IST)
+    return current.astimezone(IST).date().isoformat()
+
+
+def load_local_env(base_dir: Path | None = None) -> dict[str, str]:
+    """Read key=value settings from local .env / .env.local files when not on Vercel."""
+    if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+        return {}
+    root = base_dir or Path(__file__).resolve().parent
+    values: dict[str, str] = {}
+    for filename in (".env", ".env.local"):
+        env_path = root / filename
+        if not env_path.is_file():
+            continue
+        try:
+            content = env_path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for raw_line in content.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            if line.startswith("export "):
+                line = line[7:].strip()
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                val = val[1:-1]
+            if key:
+                values[key] = val
+    return values
+
+
+def get_setting(name: str, base_dir: Path | None = None, default: str = "") -> str:
+    """Resolve an env setting from os.environ first, falling back to local .env files."""
+    if name in os.environ:
+        return (os.environ.get(name) or "").strip()
+    local_val = load_local_env(base_dir).get(name)
+    if local_val is not None:
+        return local_val.strip()
+    return default
+
+
+def resolve_nim_api_key(base_dir: Path | None = None) -> str:
+    """Return NVIDIA NIM API key from os.environ or local .env files."""
+    for key_name in ("NVIDIA_NIM_API_KEY", "NVIDIA_API_KEY"):
+        if key_name in os.environ:
+            val = (os.environ.get(key_name) or "").strip()
+            if val:
+                return val
+            if key_name == "NVIDIA_NIM_API_KEY":
+                continue
+    if "NVIDIA_NIM_API_KEY" in os.environ and not (os.environ.get("NVIDIA_NIM_API_KEY") or "").strip():
+        if "NVIDIA_API_KEY" in os.environ:
+            return ""
+    local_env = load_local_env(base_dir)
+    return (local_env.get("NVIDIA_NIM_API_KEY") or local_env.get("NVIDIA_API_KEY") or "").strip()
+
+
+def strip_html(text: str) -> str:
+    cleaned = re.sub(r"<[^>]+>", " ", text or "")
+    cleaned = html.unescape(cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def sanitize_text(text: str) -> str:
+    cleaned = _EMOJI_RE.sub("", text or "")
+    cleaned = _TELUGU_SCRIPT_RE.sub("", cleaned)
+    cleaned = _FORBIDDEN_NAME_RE.sub("the builder", cleaned)
+    return re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+
+
+def sanitize_multiline(text: str) -> str:
+    paragraphs = [sanitize_text(p) for p in re.split(r"\n{2,}", text or "") if p.strip()]
+    return "\n\n".join(paragraphs)
+
+
+def normalize_url(url: str) -> str:
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+        query_pairs = [
+            (k, v)
+            for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=False)
+            if k.lower() not in _TRACKING_QUERY_PARAMS
+        ]
+        clean_path = parsed.path.rstrip("/") or "/"
+        normalized = urllib.parse.urlunsplit(
+            (
+                parsed.scheme.lower(),
+                parsed.netloc.lower(),
+                clean_path,
+                urllib.parse.urlencode(query_pairs),
+                "",
+            )
+        )
+        return normalized.lower()
+    except Exception:
+        return raw.lower().rstrip("/")
+
+
+def normalize_title_key(title: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+    return cleaned
+
+
+_TITLE_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "with", "from", "that", "this", "its", "are", "was", "were",
+        "has", "have", "had", "will", "can", "into", "over", "after", "before", "under",
+        "now", "new", "out", "all", "more", "than", "about", "just", "your", "how", "why",
+        "what", "when", "where", "who", "says", "said", "amid", "even", "they", "their",
+        "not", "but", "you", "our", "via", "per", "also", "been", "being", "use", "using",
+        "launch", "launches", "launched", "release", "releases", "released", "debut",
+        "debuts", "introduces", "announces", "announced", "reveals", "unveils", "rolls",
+        "report", "reports", "tool", "tools", "model", "models", "news", "tech", "company",
+    }
+)
+
+
+def _title_tokens(title: str) -> frozenset[str]:
+    norm = normalize_title_key(title)
+    if not norm:
+        return frozenset()
+    return frozenset(
+        tok for tok in norm.split() if len(tok) >= 3 and tok not in _TITLE_STOPWORDS
+    )
+
+
+def _is_near_duplicate(tokens: frozenset[str], seen_token_sets: list[frozenset[str]]) -> bool:
+    if len(tokens) < 3:
+        return False
+    for other in seen_token_sets:
+        if len(other) < 3:
+            continue
+        overlap = len(tokens & other)
+        if overlap < 3:
+            continue
+        min_len = min(len(tokens), len(other))
+        union_len = len(tokens | other)
+        if overlap >= 4 and (overlap / min_len) >= 0.60:
+            return True
+        if union_len > 0 and (overlap / union_len) >= 0.50:
+            return True
+    return False
+
+
+def normalize_topic_subtopic(raw_topic: str, raw_subtopic: str) -> tuple[str, str]:
+    t = (raw_topic or "").strip()
+    s = (raw_subtopic or "").strip()
+    if t.lower() in SUBTOPIC_LOOKUP:
+        return "Technology", SUBTOPIC_LOOKUP[t.lower()]
+    topic = TOPIC_LOOKUP.get(t.lower(), "General")
+    if topic == "Technology":
+        return topic, SUBTOPIC_LOOKUP.get(s.lower(), "Other News")
+    return topic, ""
+
+
+def _local_tag(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _child_text(elem: ET.Element, *names: str) -> str:
+    wanted = {n.lower() for n in names}
+    for child in elem:
+        if _local_tag(child.tag) in wanted:
+            text = "".join(child.itertext()).strip()
+            if text:
+                return text
+    return ""
+
+
+def _parse_pub_timestamp(raw_date: str) -> float:
+    val = (raw_date or "").strip()
+    if not val:
+        return 0.0
+    try:
+        dt = email.utils.parsedate_to_datetime(val)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        pass
+    try:
+        iso_val = val[:-1] + "+00:00" if val.endswith("Z") else val
+        dt = datetime.fromisoformat(iso_val)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return 0.0
+
+
+def fetch_url(url: str, timeout: int = 5) -> bytes:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "N-DROP-NewsCurator/2.0 (+https://n-drop.vercel.app)",
+            "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def parse_feed(
+    hint_topic: str,
+    hint_subtopic: str,
+    url: str,
+    source_weight: int = 10,
+    limit: int = 4,
+) -> list[dict]:
+    raw = fetch_url(url)
+    root = ET.fromstring(raw)
+    items: list[dict] = []
+
+    item_nodes = [
+        el
+        for el in root.iter()
+        if _local_tag(el.tag) in ("item", "entry")
+    ]
+
+    for node in item_nodes[: limit * 2]:
+        tag_type = _local_tag(node.tag)
+        title = sanitize_text(strip_html(_child_text(node, "title")))
+        if not title:
+            continue
+
+        link = ""
+        if tag_type == "entry":
+            for child in node:
+                if _local_tag(child.tag) == "link":
+                    rel = (child.get("rel") or "alternate").lower()
+                    href = (child.get("href") or "").strip()
+                    if href and (rel == "alternate" or not link):
+                        link = href
+                        if rel == "alternate":
+                            break
+        if not link:
+            link = _child_text(node, "link", "id").strip()
+
+        if not link.startswith(("http://", "https://")):
+            continue
+
+        summary_raw = _child_text(node, "description", "summary", "content", "encoded")
+        summary = sanitize_text(strip_html(summary_raw))[:220]
+        pub_raw = _child_text(node, "pubDate", "published", "updated", "date")
+        pub_ts = _parse_pub_timestamp(pub_raw)
+
+        items.append(
+            {
+                "hint_topic": hint_topic,
+                "hint_subtopic": hint_subtopic,
+                "source_weight": source_weight,
+                "pub_ts": pub_ts,
+                "title": title,
+                "link": link,
+                "summary": summary,
+            }
+        )
+        if len(items) >= limit:
+            break
+
+    return items
+
+
+def collect_candidates(
+    existing_entries: list[dict],
+    feeds: list[tuple[str, str, str, int]] | None = None,
+    per_feed_limit: int = 4,
+    max_candidates: int = 45,
+) -> tuple[list[dict], list[dict]]:
+    """Fetch feeds in parallel, deduplicate against existing entries, and pre-rank candidates."""
+    feed_list = feeds or RSS_FEEDS
+    seen_links = {
+        normalize_url(e.get("link", ""))
+        for e in existing_entries
+        if e.get("link")
+    }
+    seen_titles = {
+        normalize_title_key(e.get("title", ""))
+        for e in existing_entries
+        if e.get("title")
+    }
+    seen_links.discard("")
+    seen_titles.discard("")
+
+    fetched_batches: list[list[dict]] = []
+    errors: list[dict] = []
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        future_map = {
+            pool.submit(parse_feed, t, sub, url, weight, per_feed_limit): url
+            for t, sub, url, weight in feed_list
+        }
+        for future in as_completed(future_map):
+            feed_url = future_map[future]
+            try:
+                rows = future.result()
+                if rows:
+                    fetched_batches.append(rows)
+            except Exception as exc:
+                errors.append({"feed": feed_url, "error": str(exc)})
+
+    now_ts = time.time()
+    seen_token_sets = [
+        toks for e in existing_entries
+        if (toks := _title_tokens(e.get("title", "")))
+    ]
+
+    # Score first so the highest-priority primary source wins when two outlets cover the same story.
+    scored_items: list[dict] = []
+    for batch in fetched_batches:
+        for item in batch:
+            norm_link = normalize_url(item["link"])
+            norm_title = normalize_title_key(item["title"])
+            if not norm_link or not norm_title:
+                continue
+            age_hours = max(0.0, (now_ts - item["pub_ts"]) / 3600.0) if item["pub_ts"] > 0 else 18.0
+            if age_hours > 96.0:
+                continue
+            recency_bonus = max(0.0, 24.0 - age_hours) * 0.6
+            item["pre_score"] = round(item["source_weight"] + recency_bonus, 2)
+            scored_items.append(item)
+
+    scored_items.sort(key=lambda x: (x.get("pre_score", 0.0), x.get("pub_ts", 0.0)), reverse=True)
+
+    deduped: list[dict] = []
+    for item in scored_items:
+        norm_link = normalize_url(item["link"])
+        norm_title = normalize_title_key(item["title"])
+        toks = _title_tokens(item["title"])
+        if norm_link in seen_links or norm_title in seen_titles or _is_near_duplicate(toks, seen_token_sets):
+            continue
+        seen_links.add(norm_link)
+        seen_titles.add(norm_title)
+        if toks:
+            seen_token_sets.append(toks)
+        deduped.append(item)
+        if len(deduped) >= max_candidates:
+            break
+
+    return deduped, errors
+
+
+def _strip_model_wrappers(raw_text: str) -> str:
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", raw_text or "", flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
+    if cleaned.startswith("[") or cleaned.startswith("{"):
+        return cleaned
+    arr_start = cleaned.find("[")
+    arr_end = cleaned.rfind("]")
+    if arr_start != -1 and arr_end > arr_start:
+        return cleaned[arr_start : arr_end + 1]
+    obj_start = cleaned.find("{")
+    obj_end = cleaned.rfind("}")
+    if obj_start != -1 and obj_end > obj_start:
+        return cleaned[obj_start : obj_end + 1]
+    return cleaned
+
+
+def call_nvidia_nim(
+    api_key: str,
+    candidates: list[dict],
+    batch_size: int = 5,
+    model: str | None = None,
+    interests: str = DEFAULT_INTERESTS,
+    endpoint: str | None = None,
+    already_covered_titles: list[str] | None = None,
+) -> tuple[list[dict], str]:
+    """Curate and priority-score top remaining candidates via NVIDIA NIM."""
+    target_endpoint = (
+        endpoint
+        or os.environ.get("NVIDIA_NIM_ENDPOINT")
+        or NVIDIA_NIM_ENDPOINT
+    ).strip()
+
+    preferred_model = (model or os.environ.get("NVIDIA_NIM_MODEL") or DEFAULT_NIM_MODEL).strip()
+    models_to_try = [preferred_model] + [m for m in FALLBACK_NIM_MODELS if m != preferred_model]
+
+    compact_candidates = [
+        {
+            "id": idx + 1,
+            "hint_topic": c["hint_topic"],
+            "hint_subtopic": c["hint_subtopic"],
+            "source_score": c.get("pre_score", c.get("source_weight", 10)),
+            "title": c["title"],
+            "summary": c["summary"],
+            "link": c["link"],
+        }
+        for idx, c in enumerate(candidates)
+    ]
+
+    covered_block = ""
+    if already_covered_titles:
+        trimmed = [t.strip() for t in already_covered_titles if t and t.strip()][:30]
+        if trimmed:
+            covered_block = (
+                "Already published today (SKIP any candidate covering these same events, even from a different site):\n"
+                + "\n".join(f"- {t}" for t in trimmed)
+                + "\n\n"
+            )
+
+    system_msg = SYSTEM_PROMPT.format(batch_size=batch_size, interests=interests)
+    user_msg = (
+        f"{covered_block}"
+        f"Pick up to {batch_size} highest-priority remaining stories from these candidates "
+        f"and rank them by priority (1-100). Write direct facts in crisp English (85-90%) with light "
+        f"Telangana/Andhra Tenglish (10-15%, English letters only). End every item's details with "
+        f"'IMPORTANT POINTS:' followed by 2-3 '- ' bullet points (NO 'STUDY SPARK'):\n"
+        f"{json.dumps(compact_candidates, ensure_ascii=False)}"
+    )
+
+    last_error: Exception | None = None
+    saw_rate_limit = False
+    max_retry_after: int | None = None
+    total_slept = 0.0
+
+    for idx_model, candidate_model in enumerate(models_to_try):
+        payload = {
+            "model": candidate_model,
+            "messages": [
+                {"role": "system", "content": system_msg},
+                {"role": "user", "content": user_msg},
+            ],
+            "temperature": 0.45,
+            "top_p": 0.9,
+            "max_tokens": min(4096, max(1800, batch_size * 620)),
+            "stream": False,
+        }
+        if any(tag in candidate_model.lower() for tag in ("qwen", "nemotron", "glm", "minimax")):
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+        req = urllib.request.Request(
+            target_endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            err_body = err.read().decode("utf-8", errors="replace")
+            last_error = RuntimeError(f"NVIDIA NIM HTTP {err.code} ({candidate_model}): {err_body}")
+            if err.code == 429:
+                saw_rate_limit = True
+                raw_retry = (err.headers.get("Retry-After") or "").strip() if err.headers else ""
+                try:
+                    retry_sec = max(1, int(float(raw_retry)))
+                except (TypeError, ValueError):
+                    retry_sec = 2
+                max_retry_after = max(max_retry_after or 0, retry_sec)
+                if idx_model + 1 < len(models_to_try) and total_slept < 5.0:
+                    pause = min(float(retry_sec), 2.5, 5.0 - total_slept)
+                    if pause > 0:
+                        time.sleep(pause)
+                        total_slept += pause
+                continue
+            if err.code in (400, 404, 410, 422, 500, 502, 503):
+                continue
+            raise last_error from err
+        except Exception as exc:
+            last_error = RuntimeError(f"NVIDIA NIM error ({candidate_model}): {exc}")
+            continue
+
+        content = (
+            raw.get("choices", [{}])[0]
+            .get("message", {})
+            .get("content", "")
+        )
+        cleaned = _strip_model_wrappers(content)
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError as exc:
+            last_error = ValueError(f"NVIDIA NIM model {candidate_model} returned invalid JSON: {exc}")
+            continue
+        if isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
+            return parsed["items"], candidate_model
+        if isinstance(parsed, list):
+            return parsed, candidate_model
+        last_error = ValueError(f"NVIDIA NIM model {candidate_model} did not return a JSON array.")
+
+    if saw_rate_limit:
+        raise RateLimitError(
+            str(last_error or "NVIDIA NIM rate limit reached (HTTP 429)."),
+            retry_after=max_retry_after or 300,
+        )
+    raise last_error or RuntimeError("NVIDIA NIM request failed across all fallback models.")
+
+
+def normalize_curated_entries(
+    raw_items: list[dict],
+    candidates: list[dict],
+    existing_entries: list[dict],
+    target_date: str,
+    now_ms: int | None = None,
+) -> list[dict]:
+    """Validate curated entries, enforce exact candidate URLs, dedupe, and sort by priority."""
+    ts_base = now_ms if now_ms is not None else int(time.time() * 1000)
+    by_norm_link = {normalize_url(c["link"]): c for c in candidates if c.get("link")}
+    by_norm_title = {normalize_title_key(c["title"]): c for c in candidates if c.get("title")}
+
+    existing_links = {normalize_url(e.get("link", "")) for e in existing_entries if e.get("link")}
+    existing_titles = {normalize_title_key(e.get("title", "")) for e in existing_entries if e.get("title")}
+    existing_token_sets = [
+        toks for e in existing_entries
+        if (toks := _title_tokens(e.get("title", "")))
+    ]
+
+    cleaned_items: list[dict] = []
+    for idx, item in enumerate(raw_items):
+        if not isinstance(item, dict):
+            continue
+
+        raw_link = str(item.get("link") or item.get("url") or "").strip()
+        raw_title = sanitize_text(str(item.get("title") or item.get("name") or "").strip())
+        matched_candidate = by_norm_link.get(normalize_url(raw_link)) or by_norm_title.get(
+            normalize_title_key(raw_title)
+        )
+        if not matched_candidate:
+            # Reject invented URLs that were not in the fetched candidate pool.
+            continue
+
+        final_link = matched_candidate["link"]
+        final_title = (raw_title or matched_candidate["title"])[:96].strip()
+        norm_link = normalize_url(final_link)
+        norm_title = normalize_title_key(final_title)
+        cand_norm_title = normalize_title_key(matched_candidate["title"])
+        final_tokens = _title_tokens(final_title)
+        cand_tokens = _title_tokens(matched_candidate["title"])
+
+        if (
+            not final_title
+            or norm_link in existing_links
+            or norm_title in existing_titles
+            or cand_norm_title in existing_titles
+            or _is_near_duplicate(final_tokens, existing_token_sets)
+            or _is_near_duplicate(cand_tokens, existing_token_sets)
+        ):
+            continue
+
+        existing_links.add(norm_link)
+        existing_titles.add(norm_title)
+        if cand_norm_title:
+            existing_titles.add(cand_norm_title)
+        if final_tokens:
+            existing_token_sets.append(final_tokens)
+        if cand_tokens and cand_tokens != final_tokens:
+            existing_token_sets.append(cand_tokens)
+
+        topic, subtopic = normalize_topic_subtopic(
+            str(item.get("topic") or matched_candidate.get("hint_topic") or "General"),
+            str(item.get("subtopic") or matched_candidate.get("hint_subtopic") or ""),
+        )
+
+        try:
+            priority = int(float(item.get("priority", 50)))
+        except (TypeError, ValueError):
+            priority = 50
+        priority = max(1, min(100, priority))
+
+        description = sanitize_text(str(item.get("description") or matched_candidate.get("summary") or ""))
+        details = sanitize_multiline(str(item.get("details") or ""))
+
+        cleaned_items.append(
+            {
+                "id": f"nim-{ts_base}-{idx}",
+                "title": final_title,
+                "topic": topic,
+                "subtopic": subtopic,
+                "priority": priority,
+                "description": description,
+                "details": details,
+                "link": final_link,
+                "date": target_date,
+                "slot": "Daily",
+                "createdAt": ts_base + idx,
+            }
+        )
+
+    cleaned_items.sort(key=lambda e: (-e["priority"], -e["createdAt"]))
+    return cleaned_items
+
+
+def run_curation_batch(
+    existing_entries: list[dict],
+    api_key: str,
+    batch_size: int = 5,
+    daily_cap: int = 30,
+    target_date: str | None = None,
+    model: str | None = None,
+    interests: str | None = None,
+    endpoint: str | None = None,
+) -> dict:
+    """Execute one incremental batch curation cycle for N DROP."""
+    day_iso = target_date or ist_today_iso()
+    today_count = sum(1 for e in existing_entries if e.get("date") == day_iso)
+    remaining_quota = max(0, daily_cap - today_count)
+
+    if remaining_quota <= 0:
+        return {
+            "status": "cap_reached",
+            "date": day_iso,
+            "today_count": today_count,
+            "daily_cap": daily_cap,
+            "added": 0,
+            "items": [],
+            "model": None,
+            "feed_errors": [],
+        }
+
+    effective_batch = max(1, min(batch_size, remaining_quota, 10))
+    candidates, feed_errors = collect_candidates(existing_entries)
+
+    if not candidates:
+        return {
+            "status": "no_new_candidates",
+            "date": day_iso,
+            "today_count": today_count,
+            "daily_cap": daily_cap,
+            "added": 0,
+            "items": [],
+            "model": None,
+            "feed_errors": feed_errors,
+        }
+
+    already_today = [
+        str(e.get("title") or "").strip()
+        for e in existing_entries
+        if e.get("date") == day_iso and e.get("title")
+    ]
+    raw_curated, used_model = call_nvidia_nim(
+        api_key=api_key,
+        candidates=candidates,
+        batch_size=effective_batch,
+        model=model,
+        interests=(interests or os.environ.get("PERSONAL_INTERESTS") or DEFAULT_INTERESTS).strip(),
+        endpoint=endpoint,
+        already_covered_titles=already_today,
+    )
+    items_to_save = normalize_curated_entries(
+        raw_curated,
+        candidates=candidates,
+        existing_entries=existing_entries,
+        target_date=day_iso,
+    )
+
+    return {
+        "status": "ready" if items_to_save else "no_unique_items",
+        "date": day_iso,
+        "today_count": today_count,
+        "daily_cap": daily_cap,
+        "candidate_count": len(candidates),
+        "added": len(items_to_save),
+        "items": items_to_save,
+        "model": used_model,
+        "feed_errors": feed_errors,
+    }

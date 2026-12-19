@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="https://use.typekit.net/wbo7wij.css" />
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
 </head>
-<body>
+<body class="about-page">
   <div id="appLoader" class="app-loader" role="status" aria-live="polite" aria-label="Loading N DROP">
     <div class="loader-inner">
       <svg class="loader-emblem" width="96" height="96" viewBox="0 0 96 96" fill="none" aria-hidden="true">
@@ -48,12 +48,18 @@
     <header class="hero-band">
       <div class="hero-inner">
         <div class="hero-headline-col">
-          <div class="detail-eyebrow">N DROP PERSONALIZATION PROFILE</div>
+          <div class="detail-eyebrow">ABOUT ME</div>
           <h1 class="display-title">MAHESH</h1>
+          <div class="about-badges">
+            <span class="about-badge">CMRCET · CSE</span>
+            <span class="about-badge">SBTET DIPLOMA</span>
+            <span class="about-badge">HYDERABAD</span>
+            <span class="about-badge">2027 INTERN PREP</span>
+          </div>
         </div>
         <div class="hero-meta-col">
           <p class="editorial-subhead">
-            2nd-year B.Tech CSE student in Telangana, India
+            2nd-year B.Tech CSE student at CMRCET, Hyderabad.
           </p>
           <div class="about-handles">
             <a class="about-handle-link" href="https://github.com/themaheshbuilds" target="_blank" rel="noopener noreferrer">
@@ -64,6 +70,12 @@
             </a>
             <a class="about-handle-link" href="https://www.instagram.com/_mahesh_vilasagaram_/" target="_blank" rel="noopener noreferrer">
               <span>INSTAGRAM @_mahesh_vilasagaram_</span>
+              <svg width="12" height="12" viewBox="-2 -2 48 48" fill="none">
+                <path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" />
+              </svg>
+            </a>
+            <a class="about-handle-link" href="https://www.linkedin.com/in/mahesh-vilasagaram" target="_blank" rel="noopener noreferrer">
+              <span>LINKEDIN @mahesh-vilasagaram</span>
               <svg width="12" height="12" viewBox="-2 -2 48 48" fill="none">
                 <path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" />
               </svg>
@@ -84,106 +96,133 @@
       </div>
 
       <div class="about-grid">
-        <!-- Card 1: Identity & Background -->
-        <article class="topic-block">
-          <div class="topic-header">IDENTITY &amp; BACKGROUND</div>
+        <!-- Card 1: Intro & Background -->
+        <article class="topic-block about-card">
+          <div class="topic-header about-card-header">
+            <span class="about-header-left">
+              <img src="{{ url_for('static', filename='icons/note-sharp-line.svg') }}" alt="" class="about-header-icon" aria-hidden="true" />
+              <span>ABOUT ME</span>
+            </span>
+            <span class="about-card-num">01</span>
+          </div>
+          <ul class="topic-list">
+            <li class="entry-item">
+              <div class="entry-main">
+                <p class="entry-desc">Hi, I'm <strong>Vilasagaram Mahesh</strong> — a 2nd-year B.Tech Computer Science and Engineering (CSE) student at <strong>CMR College of Engineering &amp; Technology (CMRCET), Hyderabad</strong>.</p>
+                <p class="entry-desc about-para-gap">Before B.Tech, I completed a 3-year Diploma in Computer Science Engineering from SBTET Telangana. That hands-on foundation shaped how I approach software: I care more about shipping practical, working systems than chasing buzzwords.</p>
+              </div>
+            </li>
+          </ul>
+        </article>
+
+        <!-- Card 2: How I Build -->
+        <article class="topic-block about-card">
+          <div class="topic-header about-card-header">
+            <span class="about-header-left">
+              <img src="{{ url_for('static', filename='icons/spark-sharp-line.svg') }}" alt="" class="about-header-icon" aria-hidden="true" />
+              <span>HOW I BUILD</span>
+            </span>
+            <span class="about-card-num">02</span>
+          </div>
+          <ul class="topic-list">
+            <li class="entry-item">
+              <div class="entry-main">
+                <p class="entry-desc">I prefer <strong>zero-bloat, open-source, and offline-first</strong> engineering. Whether it's backend logic or UI, I like keeping things fast, minimal, and cost-efficient — leveraging free-tier infrastructure, local workflows, and clean editorial interfaces with zero visual clutter.</p>
+                <div class="about-chip-row">
+                  <span class="about-chip">ZERO-BLOAT</span>
+                  <span class="about-chip">OPEN-SOURCE</span>
+                  <span class="about-chip">OFFLINE-FIRST</span>
+                </div>
+              </div>
+            </li>
+          </ul>
+        </article>
+
+        <!-- Card 3: Currently Building -->
+        <article class="topic-block about-card">
+          <div class="topic-header about-card-header">
+            <span class="about-header-left">
+              <img src="{{ url_for('static', filename='icons/plus-sharp-line.svg') }}" alt="" class="about-header-icon" aria-hidden="true" />
+              <span>CURRENTLY BUILDING</span>
+            </span>
+            <span class="about-card-num">03</span>
+          </div>
+          <ul class="topic-list">
+            <li class="entry-item">
+              <div class="entry-main">
+                <div class="entry-name">N DROP</div>
+                <p class="entry-desc">A fast, distraction-free daily news briefing app that tracks 28 RSS/Atom feeds, filters out hype and duplicate headlines across outlets, ranks the biggest stories first with a dedicated Top pick per day, and breaks each story down into crisp summaries with bullet takeaways and direct source links.</p>
+              </div>
+            </li>
+          </ul>
+        </article>
+
+        <!-- Card 4: Tech Stack & Workflow -->
+        <article class="topic-block about-card">
+          <div class="topic-header about-card-header">
+            <span class="about-header-left">
+              <img src="{{ url_for('static', filename='icons/link-sharp-line.svg') }}" alt="" class="about-header-icon" aria-hidden="true" />
+              <span>TECH STACK &amp; WORKFLOW</span>
+            </span>
+            <span class="about-card-num">04</span>
+          </div>
           <dl class="meta-list">
             <div class="meta-row">
-              <dt>NAME</dt>
-              <dd>Vilasagaram Mahesh</dd>
+              <dt>LANGUAGES &amp; BACKEND</dt>
+              <dd>Python, Java, Flask, Supabase</dd>
             </div>
             <div class="meta-row">
-              <dt>ACADEMICS</dt>
-              <dd>2nd-Year B.Tech CSE (Lateral Entry after 3-Year CS Diploma)</dd>
+              <dt>AUTOMATION &amp; DEPLOY</dt>
+              <dd>UiPath, Render, Vercel</dd>
             </div>
             <div class="meta-row">
-              <dt>LOCATION</dt>
-              <dd>Telangana, India</dd>
+              <dt>AI &amp; DEV WORKFLOW</dt>
+              <dd>VS Code, Google Antigravity IDE, AI-assisted coding workflows, MCPs</dd>
             </div>
           </dl>
         </article>
 
-        <!-- Card 2: Building & Studying -->
-        <article class="topic-block">
-          <div class="topic-header">WHAT I'M BUILDING &amp; STUDYING</div>
+        <!-- Card 5: What I'm Aiming For -->
+        <article class="topic-block about-card">
+          <div class="topic-header about-card-header">
+            <span class="about-header-left">
+              <img src="{{ url_for('static', filename='icons/search-sharp-line.svg') }}" alt="" class="about-header-icon" aria-hidden="true" />
+              <span>WHAT I'M AIMING FOR</span>
+            </span>
+            <span class="about-card-num">05</span>
+          </div>
           <ul class="topic-list">
             <li class="entry-item">
               <div class="entry-main">
-                <div class="entry-name">PROJECTS</div>
                 <ul class="about-bullets">
-                  <li>Offline Hyderabadi-style local LLM (fine-tuning small open-source models locally)</li>
-                  <li>ASTRA (Smart India Hackathon project)</li>
-                  <li>N Drop (personal daily news &amp; study briefing web app)</li>
-                  <li>Short-form tech &amp; content creation (reels &amp; videos; 4K output)</li>
+                  <li>Building, refining, and shipping <strong>N DROP</strong></li>
+                  <li>Going deeper into <strong>AI engineering and agent infrastructure</strong></li>
+                  <li>Landing a <strong>Software Engineering Internship for 2027</strong></li>
                 </ul>
               </div>
             </li>
-            <li class="entry-item">
-              <div class="entry-main">
-                <div class="entry-name">AUTOMATION &amp; AI</div>
-                <p class="entry-desc">UiPath RPA, Studio Web, Agentic Automation, AI agents, and practical developer tools.</p>
-              </div>
-            </li>
-            <li class="entry-item">
-              <div class="entry-main">
-                <div class="entry-name">CORE CS SUBJECTS</div>
-                <p class="entry-desc">Machine Learning (ML), DBMS, Computer Organization &amp; Architecture (COA), and DSA.</p>
-              </div>
-            </li>
-            <li class="entry-item">
-              <div class="entry-main">
-                <div class="entry-name">SEASON 2027 GOAL</div>
-                <p class="entry-desc">Land a Software Engineering Internship, ship two strong AI projects, stay consistent with DSA prep, and build in public.</p>
-              </div>
-            </li>
           </ul>
         </article>
 
-        <!-- Card 3: News & Topic Priorities -->
-        <article class="topic-block">
-          <div class="topic-header">NEWS &amp; TOPIC PRIORITIES</div>
+        <!-- Card 6: Off-Screen -->
+        <article class="topic-block about-card">
+          <div class="topic-header about-card-header">
+            <span class="about-header-left">
+              <img src="{{ url_for('static', filename='icons/sun-sharp-line.svg') }}" alt="" class="about-header-icon" aria-hidden="true" />
+              <span>OFF-SCREEN</span>
+            </span>
+            <span class="about-card-num">06</span>
+          </div>
           <ul class="topic-list">
             <li class="entry-item">
               <div class="entry-main">
-                <div class="entry-name">HIGHEST PRIORITY</div>
-                <p class="entry-desc">AI models, newly released AI tools, AI agents, open-weight LLMs (especially small/efficient ones), developer &amp; automation tools, coding workflows, and India tech policy/updates.</p>
-              </div>
-            </li>
-            <li class="entry-item">
-              <div class="entry-main">
-                <div class="entry-name">SECONDARY PRIORITY</div>
-                <p class="entry-desc">Tech startups, cybersecurity, hardware/chip breakthroughs, and 1–2 major World/Science stories worth knowing.</p>
-              </div>
-            </li>
-            <li class="entry-item">
-              <div class="entry-main">
-                <div class="entry-name">SKIP</div>
-                <p class="entry-desc">Hype, clickbait, duplicate headlines, minor corporate PR, and vague unconfirmed teasers. Always verify facts and link exact source URLs.</p>
-              </div>
-            </li>
-          </ul>
-        </article>
-
-        <!-- Card 4: Writing & Explanation Style -->
-        <article class="topic-block">
-          <div class="topic-header">WRITING &amp; STUDY STYLE</div>
-          <ul class="topic-list">
-            <li class="entry-item">
-              <div class="entry-main">
-                <div class="entry-name">LANGUAGE &amp; TONE</div>
-                <p class="entry-desc">85–90% simple English with 10–15% light, natural Tenglish in English script ("simple ga cheppalante", "real-world scene", "baga useful"). Smart friend explaining over chai — direct, honest, zero fluff.</p>
-              </div>
-            </li>
-            <li class="entry-item">
-              <div class="entry-main">
-                <div class="entry-name">EXPLANATIONS &amp; STUDY SPARK</div>
-                <p class="entry-desc">Multiple clear paragraphs instead of walls of text, one everyday analogy per story, and a concrete 10-minute "STUDY SPARK:" close tailored for modest hardware.</p>
-              </div>
-            </li>
-            <li class="entry-item">
-              <div class="entry-main">
-                <div class="entry-name">IDEA EVALUATION</div>
-                <p class="entry-desc">Brutally honest and evidence-driven — challenge assumptions, separate facts from hype, and point out real risks and better alternatives.</p>
+                <p class="entry-desc">When I'm not coding, you'll find me playing table tennis at college, running Minecraft servers, following IPL and WWE, or winding down with Telugu music and Lo-fi playlists.</p>
+                <div class="about-chip-row">
+                  <span class="about-chip">TABLE TENNIS</span>
+                  <span class="about-chip">MINECRAFT</span>
+                  <span class="about-chip">IPL &amp; WWE</span>
+                  <span class="about-chip">LO-FI</span>
+                </div>
               </div>
             </li>
           </ul>
@@ -200,6 +239,7 @@
     </footer>
   </div>
 
+  <script src="{{ url_for('static', filename='about-fx.js') }}"></script>
   <script>
     window.addEventListener("DOMContentLoaded", () => {
       const loader = document.getElementById("appLoader");

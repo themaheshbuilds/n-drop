@@ -35,11 +35,6 @@
     </div>
 
     <div class="rail-actions">
-      <button id="addNewsBtn" class="rail-plus-btn" type="button" aria-label="Add entry" title="Add entry">
-        <svg width="20" height="20" viewBox="-2 -2 48 48" fill="none">
-          <path stroke="currentColor" d="M22 11v22m-11 -11h22M1.833 22c0 11.138 9.029 20.167 20.167 20.167S42.167 33.138 42.167 22 33.138 1.833 22 1.833M2.237 17.967a20.167 20.167 0 0 1 1.613 -4.767m6.05 -7.335a20.167 20.167 0 0 0 -4.033 4.033M17.967 2.237a20.167 20.167 0 0 0 -4.767 1.613" stroke-width="4" />
-        </svg>
-      </button>
       <a href="/about" class="rail-about-btn" aria-label="About Me" title="About Me">ABOUT</a>
     </div>
 
@@ -66,6 +61,7 @@
       <div class="toolbar-grid">
         <nav class="topic-nav" role="tablist" aria-label="Filter by topic">
           <button class="nav-item active" data-topic="all" role="tab" aria-selected="true">ALL</button>
+          <button class="nav-item" data-topic="top" role="tab" aria-selected="false">TOP</button>
           <button class="nav-item" data-topic="World" role="tab" aria-selected="false">WORLD</button>
           <button class="nav-item" data-topic="Technology" role="tab" aria-selected="false">TECHNOLOGY</button>
           <button class="nav-item" data-topic="Business" role="tab" aria-selected="false">BUSINESS</button>
@@ -105,99 +101,8 @@
     </footer>
   </div>
 
-  <!-- Add Entry Modal -->
-  <div id="addModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div class="modal-title-wrap">
-          <svg width="18" height="18" viewBox="-2 -2 48 48" fill="none">
-            <path stroke="currentColor" d="M40.333 29.333h-11v11m11 -9.166 -9.166 9.166H3.667V3.667h36.666z" stroke-width="4" />
-          </svg>
-          <h2 id="modalTitle">NEW ENTRY</h2>
-        </div>
-        <button id="closeModalBtn" class="close-btn" type="button" aria-label="Close">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-            <path fill="url(#sl-close-grad)" d="M12 5.636 6.95.586.586 6.95 5.636 12l-5.05 5.05 6.364 6.364 5.05-5.05 5.05 5.05 6.364-6.364-5.05-5.05 5.05-5.05L17.05.586z" />
-            <defs>
-              <linearGradient id="sl-close-grad" x1="23.337" x2="-3.697" y1="23.419" y2="8.212" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#f85e34" />
-                <stop offset="1" stop-color="#760000" />
-              </linearGradient>
-            </defs>
-          </svg>
-        </button>
-      </div>
-
-      <form id="addNewsForm" novalidate>
-        <div id="gateSection">
-          <label class="field-label" for="gateNameInput">NAME</label>
-          <input
-            id="gateNameInput"
-            type="text"
-            class="input"
-            placeholder="Enter name"
-            autocomplete="off"
-          />
-          <p id="gateHint" class="gate-hint"></p>
-        </div>
-
-        <div id="detailsSection" class="hidden">
-          <div class="mode-tabs" role="tablist" aria-label="Entry input mode">
-            <button id="modeFormBtn" type="button" class="mode-tab active" data-mode="form" role="tab" aria-selected="true">FORM</button>
-            <button id="modeJsonBtn" type="button" class="mode-tab" data-mode="json" role="tab" aria-selected="false">JSON</button>
-          </div>
-
-          <div id="formModePanel">
-            <div class="date-row">
-              <label class="field-label" for="itemDate">DATE</label>
-              <input id="itemDate" type="date" class="input" />
-            </div>
-
-            <div id="batchRows" class="batch-rows"></div>
-
-            <div class="batch-actions">
-              <button id="addRowBtn" type="button" class="btn-outline btn-sm">+ ADD ANOTHER</button>
-              <button id="openGeminiLink" type="button" class="link-btn">
-                <span>OPEN GEMINI</span>
-                <svg width="13" height="13" viewBox="-2 -2 48 48" fill="none">
-                  <path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" />
-                </svg>
-              </button>
-            </div>
-          </div>
-
-          <div id="jsonModePanel" class="hidden">
-            <label class="field-label" for="jsonInput">PASTE JSON (OBJECT OR ARRAY)</label>
-            <textarea
-              id="jsonInput"
-              class="input json-textarea"
-              rows="9"
-              spellcheck="false"
-              placeholder='[
-  {
-    "title": "Example Tool",
-    "topic": "Technology",
-    "subtopic": "Newly Released AI Tools",
-    "description": "Brief summary",
-    "details": "Full notes (optional)",
-    "link": "https://example.com"
-  }
-]'
-            ></textarea>
-            <p class="gate-hint">Subtopics under Technology: AI Tools, Newly Released AI Tools, Other News.</p>
-            <p id="jsonError" class="gate-hint error hidden"></p>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button id="cancelModalBtn" type="button" class="btn-outline">CANCEL</button>
-          <button id="submitBtn" type="submit" class="btn-solid" disabled>ADD</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
   <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script src="{{ url_for('static', filename='about-fx.js') }}"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});

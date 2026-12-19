@@ -82,7 +82,10 @@ def disable_cache(response):
 
 
 def today_iso() -> str:
-    return date.today().isoformat()
+    from datetime import datetime, timedelta, timezone
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    return datetime.now(ist).date().isoformat()
 
 
 def is_older_than_3_months(iso_date: str) -> bool:
@@ -128,6 +131,7 @@ def init_db(conn: sqlite3.Connection) -> None:
             title TEXT NOT NULL,
             topic TEXT NOT NULL DEFAULT 'General',
             subtopic TEXT NOT NULL DEFAULT '',
+            priority INTEGER NOT NULL DEFAULT 50,
             description TEXT NOT NULL DEFAULT '',
             details TEXT NOT NULL DEFAULT '',
             link TEXT NOT NULL DEFAULT '',
@@ -140,6 +144,8 @@ def init_db(conn: sqlite3.Connection) -> None:
     cols = {row[1] for row in conn.execute("PRAGMA table_info(entries)").fetchall()}
     if "subtopic" not in cols:
         conn.execute("ALTER TABLE entries ADD COLUMN subtopic TEXT NOT NULL DEFAULT ''")
+    if "priority" not in cols:
+        conn.execute("ALTER TABLE entries ADD COLUMN priority INTEGER NOT NULL DEFAULT 50")
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS schedule (
@@ -189,6 +195,14 @@ def normalize_topic_and_subtopic(raw_topic: str, raw_subtopic: str) -> tuple[str
     return topic, ""
 
 
+def safe_priority(value, default: int = 50) -> int:
+    try:
+        parsed = int(float(value))
+    except (TypeError, ValueError):
+        parsed = default
+    return max(1, min(100, parsed))
+
+
 def row_to_entry(r) -> dict:
     topic, subtopic = normalize_topic_and_subtopic(
         get_col(r, "topic", "General") or "General",
@@ -199,6 +213,7 @@ def row_to_entry(r) -> dict:
         "title": get_col(r, "title"),
         "topic": topic,
         "subtopic": subtopic,
+        "priority": safe_priority(get_col(r, "priority", 50), 50),
         "description": get_col(r, "description", ""),
         "details": get_col(r, "details", ""),
         "link": get_col(r, "link", ""),
@@ -208,11 +223,27 @@ def row_to_entry(r) -> dict:
     }
 
 
+def fetch_supabase_entries():
+    try:
+        return supabase_request(
+            "GET",
+            "entries?select=*&order=date.desc,priority.desc,created_at.desc",
+        )
+    except SupabaseError as exc:
+        if exc.status_code == 400 and "priority" in str(exc).lower():
+            return supabase_request("GET", "entries?select=*&order=date.desc,created_at.desc")
+        raise
+
+
 def fetch_entries_and_schedule():
     today = today_iso()
     if use_supabase():
-        rows = supabase_request("GET", "entries?select=*&order=date.desc,created_at.desc")
+        rows = fetch_supabase_entries()
         entries = [row_to_entry(r) for r in rows]
+        entries.sort(
+            key=lambda e: (e.get("date") or "", int(e.get("priority") or 50), int(e.get("createdAt") or 0)),
+            reverse=True,
+        )
         sched_rows = supabase_request("GET", f"schedule?date=eq.{urllib.parse.quote(today)}&select=*")
         if sched_rows:
             s = sched_rows[0]
@@ -227,8 +258,8 @@ def fetch_entries_and_schedule():
 
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT id, title, topic, subtopic, description, details, link, date, slot, created_at "
-            "FROM entries ORDER BY date DESC, created_at DESC"
+            "SELECT id, title, topic, subtopic, priority, description, details, link, date, slot, created_at "
+            "FROM entries ORDER BY date DESC, priority DESC, created_at DESC"
         ).fetchall()
         entries = [row_to_entry(r) for r in rows]
         sched_row = conn.execute(
@@ -251,7 +282,7 @@ def fetch_single_entry(entry_id: str):
 
     with get_db() as conn:
         r = conn.execute(
-            "SELECT id, title, topic, subtopic, description, details, link, date, slot, created_at "
+            "SELECT id, title, topic, subtopic, priority, description, details, link, date, slot, created_at "
             "FROM entries WHERE id = ?",
             (entry_id,),
         ).fetchone()
@@ -297,6 +328,11 @@ def about():
     return render_template("about.html")
 
 
+@app.route("/add")
+def add_page():
+    return render_template("add.html")
+
+
 @app.route("/entry/<entry_id>")
 def entry_detail(entry_id: str):
     try:
@@ -328,15 +364,31 @@ def entry_detail(entry_id: str):
         blocks = []
 
     detail_paragraphs = []
+    important_points = []
     study_spark = ""
     for block in blocks:
         upper = block.upper()
-        matched_prefix = next(
+        matched_points_prefix = next(
+            (pfx for pfx in ("IMPORTANT POINTS:", "KEY POINTS:", "HIGHLIGHTS:") if upper.startswith(pfx)),
+            None,
+        )
+        matched_spark_prefix = next(
             (pfx for pfx in ("STUDY SPARK:", "WHY STUDY THIS:", "LEARN TODAY:") if upper.startswith(pfx)),
             None,
         )
-        if matched_prefix:
-            study_spark = block[len(matched_prefix):].strip()
+        if matched_points_prefix:
+            body = block[len(matched_points_prefix):].strip()
+            for raw_line in body.splitlines():
+                cleaned = re.sub(
+                    r"^(?:[-*•]\s*|\d+[.)]\s*|point\s*\d+\s*[:.)\-]\s*)",
+                    "",
+                    raw_line.strip(),
+                    flags=re.IGNORECASE,
+                ).strip()
+                if cleaned:
+                    important_points.append(cleaned)
+        elif matched_spark_prefix:
+            study_spark = block[len(matched_spark_prefix):].strip()
         else:
             detail_paragraphs.append(block)
 
@@ -346,6 +398,7 @@ def entry_detail(entry_id: str):
         formatted_date=formatted_date,
         formatted_created=formatted_created,
         detail_paragraphs=detail_paragraphs,
+        important_points=important_points,
         study_spark=study_spark,
     )
 
@@ -391,6 +444,202 @@ def parse_incoming_payload():
     return payload
 
 
+def build_entry_rows(items: list, now_ms: int | None = None) -> list[dict]:
+    ts = now_ms if now_ms is not None else int(time.time() * 1000)
+    rows_to_insert = []
+    for idx, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or item.get("name") or item.get("headline") or "").strip()
+        if not title:
+            continue
+        topic, subtopic = normalize_topic_and_subtopic(
+            str(item.get("topic") or item.get("category") or "General"),
+            str(item.get("subtopic") or item.get("sub_topic") or ""),
+        )
+        entry_id = str(item.get("id") or f"entry-{ts}-{idx}").strip()
+        rows_to_insert.append(
+            {
+                "id": entry_id,
+                "title": title,
+                "topic": topic,
+                "subtopic": subtopic,
+                "priority": safe_priority(item.get("priority"), 50),
+                "description": str(item.get("description") or item.get("summary") or "").strip(),
+                "details": str(item.get("details") or item.get("notes") or "").strip(),
+                "link": str(item.get("link") or item.get("url") or "").strip(),
+                "date": str(item.get("date") or today_iso()).strip() or today_iso(),
+                "slot": str(item.get("slot") or "Daily").strip() or "Daily",
+                "created_at": safe_int_ts(item.get("createdAt") or item.get("created_at"), ts + idx),
+            }
+        )
+    return rows_to_insert
+
+
+def save_entry_rows(rows_to_insert: list[dict]) -> None:
+    if use_supabase():
+        try:
+            supabase_request(
+                "POST",
+                "entries?on_conflict=id",
+                rows_to_insert,
+                prefer="resolution=merge-duplicates,return=representation",
+            )
+        except SupabaseError as exc:
+            if exc.status_code in (400, 404) and "priority" in str(exc).lower():
+                legacy_rows = [{k: v for k, v in row.items() if k != "priority"} for row in rows_to_insert]
+                supabase_request(
+                    "POST",
+                    "entries?on_conflict=id",
+                    legacy_rows,
+                    prefer="resolution=merge-duplicates,return=representation",
+                )
+            else:
+                raise
+        return
+
+    sqlite_rows = [
+        (
+            r["id"],
+            r["title"],
+            r["topic"],
+            r["subtopic"],
+            r["priority"],
+            r["description"],
+            r["details"],
+            r["link"],
+            r["date"],
+            r["slot"],
+            r["created_at"],
+        )
+        for r in rows_to_insert
+    ]
+    with get_db() as conn:
+        conn.executemany(
+            """
+            INSERT OR REPLACE INTO entries
+            (id, title, topic, subtopic, priority, description, details, link, date, slot, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            sqlite_rows,
+        )
+
+
+def _clamp_query_int(raw_val, default: int, minimum: int, maximum: int) -> int:
+    try:
+        parsed = int(raw_val)
+    except (TypeError, ValueError):
+        parsed = default
+    return max(minimum, min(maximum, parsed))
+
+
+def _is_cron_authorized() -> bool:
+    from news_curator import get_setting
+
+    expected = get_setting("CRON_SECRET", BASE_DIR)
+    if not expected:
+        return True
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    if auth_header == f"Bearer {expected}":
+        return True
+    header_secret = (request.headers.get("X-Cron-Secret") or "").strip()
+    if header_secret == expected:
+        return True
+    query_secret = (request.args.get("secret") or "").strip()
+    return query_secret == expected
+
+
+@app.route("/api/cron/daily-news", methods=["GET", "POST"])
+def cron_daily_news():
+    if not _is_cron_authorized():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    from news_curator import RateLimitError, get_setting, resolve_nim_api_key, run_curation_batch
+
+    nim_api_key = resolve_nim_api_key(BASE_DIR)
+    if not nim_api_key:
+        return jsonify({"error": "NVIDIA_NIM_API_KEY environment variable is not set."}), 500
+
+    batch_size = _clamp_query_int(
+        request.args.get("batch") or get_setting("NEWS_BATCH_SIZE", BASE_DIR),
+        default=5,
+        minimum=1,
+        maximum=10,
+    )
+    daily_cap = _clamp_query_int(
+        request.args.get("cap") or get_setting("DAILY_NEWS_CAP", BASE_DIR),
+        default=30,
+        minimum=1,
+        maximum=50,
+    )
+    dry_run = (request.args.get("dry_run") or "").strip().lower() in ("1", "true", "yes")
+    model = (request.args.get("model") or get_setting("NVIDIA_NIM_MODEL", BASE_DIR) or "").strip() or None
+
+    try:
+        existing_entries, _ = fetch_entries_and_schedule()
+        result = run_curation_batch(
+            existing_entries=existing_entries,
+            api_key=nim_api_key,
+            batch_size=batch_size,
+            daily_cap=daily_cap,
+            target_date=today_iso(),
+            model=model,
+        )
+
+        items = result.get("items") or []
+        saved_count = 0
+        if items and not dry_run:
+            rows = build_entry_rows(items)
+            if rows:
+                save_entry_rows(rows)
+                saved_count = len(rows)
+
+        new_today_count = result["today_count"] + saved_count
+        return jsonify(
+            {
+                "status": "dry_run" if dry_run else ("added" if saved_count else result["status"]),
+                "date": result["date"],
+                "added": saved_count if not dry_run else len(items),
+                "today_count": new_today_count,
+                "daily_cap": daily_cap,
+                "remaining": max(0, daily_cap - new_today_count),
+                "model": result.get("model"),
+                "candidate_count": result.get("candidate_count", 0),
+                "feed_errors_count": len(result.get("feed_errors") or []),
+                "items": [
+                    {
+                        "id": it["id"],
+                        "title": it["title"],
+                        "topic": it["topic"],
+                        "subtopic": it["subtopic"],
+                        "priority": it["priority"],
+                        "link": it["link"],
+                    }
+                    for it in items
+                ],
+            }
+        )
+    except RateLimitError as exc:
+        retry_after = exc.retry_after or 300
+        resp = jsonify(
+            {
+                "status": "rate_limited",
+                "error": str(exc),
+                "retry_after": retry_after,
+                "added": 0,
+            }
+        )
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
+    except SupabaseError as exc:
+        print(f"Cron Supabase failed: {exc}", flush=True)
+        return jsonify({"error": str(exc)}), exc.status_code
+    except Exception as exc:
+        print(f"GET /api/cron/daily-news failed: {exc}", flush=True)
+        return jsonify({"error": str(exc)}), 502
+
+
 @app.route("/api/entries", methods=["POST"])
 def add_entries():
     payload = parse_incoming_payload()
@@ -403,85 +652,12 @@ def add_entries():
     if not items:
         return jsonify({"error": "No items provided"}), 400
 
-    now_ms = int(time.time() * 1000)
+    rows_to_insert = build_entry_rows(items)
+    if not rows_to_insert:
+        return jsonify({"error": "Each item requires a title."}), 400
+
     try:
-        if use_supabase():
-            rows_to_insert = []
-            for idx, item in enumerate(items):
-                if not isinstance(item, dict):
-                    continue
-                title = str(item.get("title") or item.get("name") or item.get("headline") or "").strip()
-                if not title:
-                    continue
-                topic, subtopic = normalize_topic_and_subtopic(
-                    str(item.get("topic") or item.get("category") or "General"),
-                    str(item.get("subtopic") or item.get("sub_topic") or ""),
-                )
-                entry_id = str(item.get("id") or f"entry-{now_ms}-{idx}").strip()
-                row_obj = {
-                    "id": entry_id,
-                    "title": title,
-                    "topic": topic,
-                    "subtopic": subtopic,
-                    "description": str(item.get("description") or item.get("summary") or "").strip(),
-                    "details": str(item.get("details") or item.get("notes") or "").strip(),
-                    "link": str(item.get("link") or item.get("url") or "").strip(),
-                    "date": str(item.get("date") or today_iso()).strip() or today_iso(),
-                    "slot": str(item.get("slot") or "Daily").strip() or "Daily",
-                    "created_at": safe_int_ts(item.get("createdAt") or item.get("created_at"), now_ms + idx),
-                }
-                rows_to_insert.append(row_obj)
-            if not rows_to_insert:
-                return jsonify({"error": "Each item requires a title."}), 400
-            supabase_request(
-                "POST",
-                "entries?on_conflict=id",
-                rows_to_insert,
-                prefer="resolution=merge-duplicates,return=representation",
-            )
-            entries, _ = fetch_entries_and_schedule()
-            return jsonify({"entries": entries}), 201
-
-        rows_to_insert = []
-        for idx, item in enumerate(items):
-            if not isinstance(item, dict):
-                continue
-            title = str(item.get("title") or item.get("name") or item.get("headline") or "").strip()
-            if not title:
-                continue
-            topic, subtopic = normalize_topic_and_subtopic(
-                str(item.get("topic") or item.get("category") or "General"),
-                str(item.get("subtopic") or item.get("sub_topic") or ""),
-            )
-            entry_id = str(item.get("id") or f"entry-{now_ms}-{idx}").strip()
-            rows_to_insert.append(
-                (
-                    entry_id,
-                    title,
-                    topic,
-                    subtopic,
-                    str(item.get("description") or item.get("summary") or "").strip(),
-                    str(item.get("details") or item.get("notes") or "").strip(),
-                    str(item.get("link") or item.get("url") or "").strip(),
-                    str(item.get("date") or today_iso()).strip() or today_iso(),
-                    str(item.get("slot") or "Daily").strip() or "Daily",
-                    safe_int_ts(item.get("createdAt") or item.get("created_at"), now_ms + idx),
-                )
-            )
-
-        if not rows_to_insert:
-            return jsonify({"error": "Each item requires a title."}), 400
-
-        with get_db() as conn:
-            conn.executemany(
-                """
-                INSERT OR REPLACE INTO entries
-                (id, title, topic, subtopic, description, details, link, date, slot, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows_to_insert,
-            )
-
+        save_entry_rows(rows_to_insert)
         entries, _ = fetch_entries_and_schedule()
         return jsonify({"entries": entries}), 201
     except SupabaseError as exc:

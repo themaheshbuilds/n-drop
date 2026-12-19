@@ -87,7 +87,19 @@
                 </div>
               {% endif %}
 
-              {% if study_spark %}
+              {% if important_points %}
+                <div class="detail-spark-box">
+                  <div class="detail-spark-label">IMPORTANT POINTS</div>
+                  <ul class="detail-points-list">
+                    {% for pt in important_points %}
+                      <li class="detail-point-item">
+                        <span class="detail-point-dot" aria-hidden="true">•</span>
+                        <span class="detail-point-text">{{ pt }}</span>
+                      </li>
+                    {% endfor %}
+                  </ul>
+                </div>
+              {% elif study_spark %}
                 <div class="detail-spark-box">
                   <div class="detail-spark-label">STUDY SPARK</div>
                   <p class="detail-spark-text">{{ study_spark }}</p>
@@ -167,6 +179,7 @@
       </div>
     </footer>
   </div>
+  <script src="{{ url_for('static', filename='about-fx.js') }}"></script>
   <script>
     window.addEventListener("DOMContentLoaded", () => {
       const loader = document.getElementById("appLoader");

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Add Entry — N DROP</title>
+  <meta name="theme-color" content="#760000" />
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icons/app-icon-192.png') }}" />
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/app-icon-192.png') }}" />
+  <link rel="stylesheet" href="https://use.typekit.net/wbo7wij.css" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+</head>
+<body>
+  <aside class="rail-nav" aria-label="Primary rail">
+    <a href="/" class="rail-brand rail-brand-link" aria-label="N DROP Home">
+      <img src="{{ url_for('static', filename='icons/app-icon-192.png') }}" alt="N DROP" class="rail-emblem-img" />
+      <span class="rail-wordmark">N DROP</span>
+    </a>
+
+    <div class="rail-actions">
+      <a href="/" class="rail-plus-btn" aria-label="Back to feed" title="Back to feed">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M19 12H5M11 6L5 12L11 18" />
+        </svg>
+      </a>
+      <a href="/about" class="rail-about-btn" aria-label="About Me" title="About Me">ABOUT</a>
+    </div>
+
+    <div class="rail-vertical-tag">ADD ENTRY</div>
+  </aside>
+
+  <div class="main-canvas">
+    <header class="hero-band">
+      <div class="hero-inner">
+        <div class="hero-headline-col">
+          <div class="detail-eyebrow">MANUAL PUBLISHER</div>
+          <h1 class="display-title">ADD ENTRY</h1>
+        </div>
+        <div class="hero-meta-col">
+          <p class="editorial-subhead">
+            Add stories manually by form or JSON batch.
+          </p>
+        </div>
+      </div>
+    </header>
+
+    <section class="stories-band detail-band">
+      <div class="detail-topbar">
+        <a href="/" class="detail-back-link">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M19 12H5M11 6L5 12L11 18" />
+          </svg>
+          <span>BACK TO DAILY FEED</span>
+        </a>
+      </div>
+
+      <div class="modal-card" style="max-width: 720px; margin: 0 auto; max-height: none;">
+        <div class="modal-header">
+          <div class="modal-title-wrap">
+            <svg width="18" height="18" viewBox="-2 -2 48 48" fill="none">
+              <path stroke="currentColor" d="M40.333 29.333h-11v11m11 -9.166 -9.166 9.166H3.667V3.667h36.666z" stroke-width="4" />
+            </svg>
+            <h2 id="modalTitle">NEW ENTRY</h2>
+          </div>
+        </div>
+
+        <form id="addNewsForm" novalidate>
+          <div id="gateSection">
+            <label class="field-label" for="gateNameInput">NAME</label>
+            <input
+              id="gateNameInput"
+              type="text"
+              class="input"
+              placeholder="Enter name"
+              autocomplete="off"
+              autofocus
+            />
+            <p id="gateHint" class="gate-hint"></p>
+          </div>
+
+          <div id="detailsSection" class="hidden">
+            <div class="mode-tabs" role="tablist" aria-label="Entry input mode">
+              <button id="modeFormBtn" type="button" class="mode-tab active" data-mode="form" role="tab" aria-selected="true">FORM</button>
+              <button id="modeJsonBtn" type="button" class="mode-tab" data-mode="json" role="tab" aria-selected="false">JSON</button>
+            </div>
+
+            <div id="formModePanel">
+              <div class="date-row">
+                <label class="field-label" for="itemDate">DATE</label>
+                <input id="itemDate" type="date" class="input" />
+              </div>
+
+              <div id="batchRows" class="batch-rows"></div>
+
+              <div class="batch-actions">
+                <button id="addRowBtn" type="button" class="btn-outline btn-sm">+ ADD ANOTHER</button>
+                <button id="openGeminiLink" type="button" class="link-btn">
+                  <span>OPEN GEMINI</span>
+                  <svg width="13" height="13" viewBox="-2 -2 48 48" fill="none">
+                    <path stroke="currentColor" d="M18.333 25.667 40.333 3.667m-14.666 0h14.666v14.666m-5.5 6.417V40.333H3.667V9.167h15.583" stroke-width="4" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div id="jsonModePanel" class="hidden">
+              <label class="field-label" for="jsonInput">PASTE JSON (OBJECT OR ARRAY)</label>
+              <textarea
+                id="jsonInput"
+                class="input json-textarea"
+                rows="9"
+                spellcheck="false"
+                placeholder='[
+  {
+    "title": "Example Tool",
+    "topic": "Technology",
+    "subtopic": "Newly Released AI Tools",
+    "priority": 90,
+    "description": "Brief summary",
+    "details": "Full notes\n\nIMPORTANT POINTS:\n- Key point 1\n- Key point 2",
+    "link": "https://example.com"
+  }
+]'
+              ></textarea>
+              <p class="gate-hint">Subtopics under Technology: AI Tools, Newly Released AI Tools, Other News.</p>
+              <p id="jsonError" class="gate-hint error hidden"></p>
+            </div>
+          </div>
+
+          <p id="addSuccessMsg" class="gate-hint hidden" style="margin-top: 12px; color: #760000; font-weight: 700;"></p>
+
+          <div class="modal-footer">
+            <a href="/" class="btn-outline" style="text-align:center; text-decoration:none;">VIEW FEED</a>
+            <button id="submitBtn" type="submit" class="btn-solid" disabled>ADD</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <div class="footer-wordmark">N DROP</div>
+      <div class="footer-links">
+        <a href="/about" class="footer-link">ABOUT ME</a>
+        <span class="footer-meta">DAILY NEWS &amp; NOTES ARCHIVE</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script src="{{ url_for('static', filename='about-fx.js') }}"></script>
+</body>
+</html>
