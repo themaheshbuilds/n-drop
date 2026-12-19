@@ -97,19 +97,29 @@
   }
 
   const prefetchedUrls = new Set();
-  function prefetchSameOriginLink(link) {
-    if (!link) return;
-    const rawHref = (link.getAttribute("href") || "").trim();
-    if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) return;
+  function resolveSameOriginUrl(rawHref) {
+    const trimmed = (rawHref || "").trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("mailto:") || trimmed.startsWith("tel:")) {
+      return null;
+    }
     let targetUrl;
     try {
-      targetUrl = new URL(rawHref, window.location.origin);
+      targetUrl = new URL(trimmed, window.location.origin);
     } catch {
-      return;
+      return null;
     }
-    if (targetUrl.origin !== window.location.origin) return;
-    if (targetUrl.pathname === window.location.pathname && targetUrl.search === window.location.search) return;
-    if (prefetchedUrls.has(targetUrl.href)) return;
+    if (targetUrl.origin !== window.location.origin) return null;
+    if (targetUrl.pathname === window.location.pathname && targetUrl.search === window.location.search) {
+      return null;
+    }
+    return targetUrl;
+  }
+
+  function prefetchSameOriginLink(el) {
+    if (!el) return;
+    const rawHref = el.tagName === "A" ? el.getAttribute("href") : el.dataset?.ndHref;
+    const targetUrl = resolveSameOriginUrl(rawHref);
+    if (!targetUrl || prefetchedUrls.has(targetUrl.href)) return;
     prefetchedUrls.add(targetUrl.href);
     const hint = document.createElement("link");
     hint.rel = "prefetch";
@@ -122,7 +132,7 @@
     "pointerenter",
     (ev) => {
       const target = ev.target instanceof Element ? ev.target : null;
-      if (target) prefetchSameOriginLink(target.closest("a[href]"));
+      if (target) prefetchSameOriginLink(target.closest("a[href], [data-nd-href]"));
     },
     true
   );
@@ -130,13 +140,13 @@
     "touchstart",
     (ev) => {
       const target = ev.target instanceof Element ? ev.target : null;
-      if (target) prefetchSameOriginLink(target.closest("a[href]"));
+      if (target) prefetchSameOriginLink(target.closest("a[href], [data-nd-href]"));
     },
     { passive: true }
   );
   document.addEventListener("focusin", (ev) => {
     const target = ev.target instanceof Element ? ev.target : null;
-    if (target) prefetchSameOriginLink(target.closest("a[href]"));
+    if (target) prefetchSameOriginLink(target.closest("a[href], [data-nd-href]"));
   });
 
   function getRouteLabel(pathname) {
@@ -146,6 +156,25 @@
     return { eyebrow: "DAILY BRIEFING", title: "N DROP" };
   }
 
+  function startCurtainNavigation(rawHref, canGoBack = false) {
+    const targetUrl = resolveSameOriginUrl(rawHref);
+    if (!targetUrl) return false;
+    const meta = { ...getRouteLabel(targetUrl.pathname), fromPct: 75 };
+    try {
+      sessionStorage.setItem("nd_transition", JSON.stringify(meta));
+    } catch {
+      // Ignore storage errors in private browsing modes.
+    }
+    runCurtainOut(targetUrl.href, meta.eyebrow, meta.title, canGoBack);
+    return true;
+  }
+
+  window.ndNavigate = (rawHref) => {
+    if (!startCurtainNavigation(rawHref, false) && rawHref) {
+      window.location.href = rawHref;
+    }
+  };
+
   // Intercept all internal same-origin navigation links for seamless cinema curtain transitions.
   document.addEventListener("click", (ev) => {
     const link = ev.target.closest("a[href]");
@@ -154,16 +183,7 @@
     if (link.target === "_blank" || link.hasAttribute("download")) return;
 
     const rawHref = (link.getAttribute("href") || "").trim();
-    if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) return;
-
-    let targetUrl;
-    try {
-      targetUrl = new URL(rawHref, window.location.origin);
-    } catch {
-      return;
-    }
-    if (targetUrl.origin !== window.location.origin) return;
-    if (targetUrl.pathname === window.location.pathname && targetUrl.search === window.location.search) return;
+    if (!resolveSameOriginUrl(rawHref)) return;
 
     const isBackControl = link.classList.contains("detail-back-link") || link.classList.contains("rail-plus-btn");
     let canGoBack = false;
@@ -175,14 +195,8 @@
       }
     }
 
-    const meta = { ...getRouteLabel(targetUrl.pathname), fromPct: 75 };
     ev.preventDefault();
-    try {
-      sessionStorage.setItem("nd_transition", JSON.stringify(meta));
-    } catch {
-      // Ignore storage errors in private browsing modes.
-    }
-    runCurtainOut(targetUrl.href, meta.eyebrow, meta.title, canGoBack);
+    startCurtainNavigation(rawHref, canGoBack);
   });
 
   function consumeTransitionMeta() {

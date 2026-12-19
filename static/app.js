@@ -259,9 +259,17 @@ function buildEntryElement(item) {
 
   const main = document.createElement("div");
   main.className = "entry-main";
+  main.dataset.ndHref = detailUrl;
   main.addEventListener("click", (e) => {
-    if (e.target.closest("a")) return;
-    window.location.href = detailUrl;
+    if (e.target.closest("a, button")) return;
+    const selectedText = window.getSelection ? window.getSelection().toString() : "";
+    if (selectedText) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    if (typeof window.ndNavigate === "function") {
+      window.ndNavigate(detailUrl);
+    } else {
+      window.location.href = detailUrl;
+    }
   });
 
   const top = document.createElement("div");
