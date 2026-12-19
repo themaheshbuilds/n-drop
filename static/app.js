@@ -1,5 +1,52 @@
 const GEMINI_URL = "https://gemini.google.com/";
 const TECH_SUBTOPICS = ["AI Tools", "Newly Released AI Tools", "Other News"];
+const previewImageCache = new Map();
+
+function loadEntryPreviewImage(url, wrapEl, imgEl) {
+  if (!url || !wrapEl || !imgEl) return;
+  const applyUrl = (imageUrl) => {
+    if (!imageUrl) return;
+    const probe = new Image();
+    probe.onload = () => {
+      imgEl.src = imageUrl;
+      wrapEl.classList.remove("hidden");
+    };
+    probe.onerror = () => wrapEl.classList.add("hidden");
+    probe.src = imageUrl;
+  };
+  if (previewImageCache.has(url)) {
+    applyUrl(previewImageCache.get(url));
+    return;
+  }
+  fetch(`/api/preview-image?url=${encodeURIComponent(url)}`)
+    .then((r) => (r.ok ? r.json() : { image: null }))
+    .then((data) => {
+      const imgUrl = data?.image || null;
+      previewImageCache.set(url, imgUrl);
+      applyUrl(imgUrl);
+    })
+    .catch(() => {
+      previewImageCache.set(url, null);
+    });
+}
+
+const previewObserver =
+  typeof IntersectionObserver !== "undefined"
+    ? new IntersectionObserver(
+        (entriesList, obs) => {
+          for (const entry of entriesList) {
+            if (!entry.isIntersecting) continue;
+            const cardEl = entry.target;
+            obs.unobserve(cardEl);
+            const wrap = cardEl.querySelector(".entry-thumb-wrap");
+            const img = wrap?.querySelector(".entry-thumb");
+            const url = wrap?.dataset.sourceUrl;
+            loadEntryPreviewImage(url, wrap, img);
+          }
+        },
+        { rootMargin: "160px 0px" }
+      )
+    : null;
 
 function getTodayISO() {
   const now = new Date();
@@ -112,6 +159,22 @@ function buildEntryElement(item) {
 
   top.append(nameEl);
   main.appendChild(top);
+
+  if (item.link && item.link.trim()) {
+    const thumbWrap = document.createElement("div");
+    thumbWrap.className = "entry-thumb-wrap hidden";
+    thumbWrap.dataset.sourceUrl = item.link.trim();
+    const thumbImg = document.createElement("img");
+    thumbImg.className = "entry-thumb";
+    thumbImg.alt = item.title || "";
+    thumbWrap.appendChild(thumbImg);
+    main.appendChild(thumbWrap);
+    if (previewObserver) {
+      previewObserver.observe(li);
+    } else {
+      loadEntryPreviewImage(item.link.trim(), thumbWrap, thumbImg);
+    }
+  }
 
   if (item.description) {
     const descEl = document.createElement("p");

@@ -74,6 +74,8 @@ def use_supabase() -> bool:
 
 @app.after_request
 def disable_cache(response):
+    if request.path == "/api/preview-image":
+        return response
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["CDN-Cache-Control"] = "no-store"
     response.headers["Vercel-CDN-Cache-Control"] = "no-store"
@@ -404,6 +406,77 @@ def entry_detail(entry_id: str):
         important_points=important_points,
         study_spark=study_spark,
     )
+
+
+def _is_safe_public_url(raw_url: str) -> bool:
+    import ipaddress
+
+    try:
+        parsed = urllib.parse.urlsplit((raw_url or "").strip())
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in ("localhost",) or host.endswith((".local", ".internal")):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            return False
+    except ValueError:
+        pass
+    return True
+
+
+def _extract_meta_image(html_snippet: str, base_url: str) -> str | None:
+    import html as html_lib
+
+    patterns = (
+        r'<meta[^>]+(?:property|name)=["\'](?:og:image:secure_url|og:image|twitter:image:src|twitter:image)["\'][^>]+content=["\']([^"\']+)["\']',
+        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:image:secure_url|og:image|twitter:image:src|twitter:image)["\']',
+        r'<link[^>]+rel=["\']image_src["\'][^>]+href=["\']([^"\']+)["\']',
+    )
+    for pat in patterns:
+        match = re.search(pat, html_snippet, flags=re.IGNORECASE)
+        if match:
+            candidate = html_lib.unescape(match.group(1).strip())
+            resolved = urllib.parse.urljoin(base_url, candidate)
+            if _is_safe_public_url(resolved):
+                return resolved
+    return None
+
+
+@app.route("/api/preview-image", methods=["GET"])
+def preview_image():
+    target_url = (request.args.get("url") or "").strip()
+    if not _is_safe_public_url(target_url):
+        return jsonify({"image": None}), 400
+
+    image_url = None
+    try:
+        req = urllib.request.Request(
+            target_url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (compatible; N-DROP-Preview/1.0; +https://n-drop.vercel.app)",
+                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=3.5) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if ctype.startswith("image/"):
+                image_url = target_url
+            elif "html" in ctype or not ctype:
+                raw = resp.read(65536).decode("utf-8", errors="replace")
+                image_url = _extract_meta_image(raw, resp.geturl() or target_url)
+    except Exception:
+        image_url = None
+
+    resp = jsonify({"image": image_url})
+    resp.headers["Cache-Control"] = "public, max-age=43200, s-maxage=43200"
+    resp.headers["CDN-Cache-Control"] = "public, s-maxage=43200"
+    resp.headers["Vercel-CDN-Cache-Control"] = "public, s-maxage=43200"
+    return resp
 
 
 @app.route("/api/entries", methods=["GET"])

@@ -73,6 +73,12 @@
               <span class="detail-top-date">{{ formatted_date or entry.date }}</span>
             </div>
             <div class="detail-body">
+              {% if entry.link %}
+                <div id="detailHeroImageWrap" class="detail-hero-img-wrap hidden" data-source-url="{{ entry.link }}">
+                  <img id="detailHeroImage" class="detail-hero-img" alt="{{ entry.title }}" />
+                </div>
+              {% endif %}
+
               {% if entry.description %}
                 <p class="detail-lead">{{ entry.description }}</p>
               {% else %}
@@ -188,6 +194,25 @@
       const loader = document.getElementById("appLoader");
       if (loader) {
         setTimeout(() => loader.classList.add("is-hidden"), 220);
+      }
+
+      const heroWrap = document.getElementById("detailHeroImageWrap");
+      const heroImg = document.getElementById("detailHeroImage");
+      const sourceUrl = heroWrap?.dataset?.sourceUrl;
+      if (heroWrap && heroImg && sourceUrl) {
+        fetch(`/api/preview-image?url=${encodeURIComponent(sourceUrl)}`)
+          .then((r) => (r.ok ? r.json() : { image: null }))
+          .then((data) => {
+            if (!data?.image) return;
+            const probe = new Image();
+            probe.onload = () => {
+              heroImg.src = data.image;
+              heroWrap.classList.remove("hidden");
+            };
+            probe.onerror = () => heroWrap.classList.add("hidden");
+            probe.src = data.image;
+          })
+          .catch(() => {});
       }
     });
     if ("serviceWorker" in navigator) {
