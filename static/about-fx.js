@@ -41,8 +41,11 @@
     const curtain = ensureCurtain(eyebrowText, titleText);
     curtain.classList.remove("is-leaving");
     curtain.classList.add("is-active");
+    // Double rAF guarantees initial hidden transform paints before transition.
     requestAnimationFrame(() => {
-      curtain.classList.add("is-cover");
+      requestAnimationFrame(() => {
+        curtain.classList.add("is-cover");
+      });
     });
     setTimeout(() => {
       if (useHistoryBack) {
@@ -50,7 +53,7 @@
       } else {
         window.location.href = href;
       }
-    }, 150);
+    }, 600);
   }
 
   const prefetchedUrls = new Set();
@@ -142,12 +145,64 @@
     runCurtainOut(targetUrl.href, meta.eyebrow, meta.title, canGoBack);
   });
 
-  // Clear curtain if browser restores a cached page via history.back() (bfcache).
+  function consumeTransitionMeta() {
+    try {
+      const rawPending = sessionStorage.getItem("nd_transition");
+      if (rawPending) {
+        sessionStorage.removeItem("nd_transition");
+        return JSON.parse(rawPending);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  function revealWithCurtain(eyebrow, title, isAboutPage, holdMs) {
+    const loader = document.getElementById("appLoader");
+    if (loader) loader.classList.add("is-hidden");
+
+    const curtain = ensureCurtain(eyebrow, title);
+    curtain.classList.remove("is-leaving");
+    curtain.classList.add("is-active", "is-cover");
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          curtain.classList.add("is-leaving");
+          if (isAboutPage) document.body.classList.add("about-entered");
+          setTimeout(() => {
+            curtain.classList.remove("is-active", "is-cover", "is-leaving");
+          }, 640);
+        }, holdMs);
+      });
+    });
+  }
+
+  // Play the smooth upward curtain reveal even when browser restores from bfcache on Back.
   window.addEventListener("pageshow", (ev) => {
     if (!ev.persisted) return;
     const curtain = document.getElementById("ndCurtain");
+    const pendingMeta = consumeTransitionMeta();
+    const isAboutPage = document.body.classList.contains("about-page");
+    const hadCurtain = Boolean(curtain && curtain.classList.contains("is-active"));
+
+    if (!prefersReduced && (pendingMeta || hadCurtain)) {
+      const fallbackMeta = getRouteLabel(window.location.pathname);
+      revealWithCurtain(
+        pendingMeta?.eyebrow || fallbackMeta.eyebrow,
+        pendingMeta?.title || fallbackMeta.title,
+        isAboutPage,
+        pendingMeta ? 120 : 60
+      );
+      if (isAboutPage) initAboutCards();
+      return;
+    }
+
     if (curtain) {
       curtain.classList.remove("is-active", "is-cover", "is-leaving");
+    }
+    if (isAboutPage) {
+      document.body.classList.add("about-entered");
     }
   });
 
@@ -178,38 +233,18 @@
 
     loadDetailHeroImage();
 
-    let pendingMeta = null;
-    try {
-      const rawPending = sessionStorage.getItem("nd_transition");
-      if (rawPending) {
-        sessionStorage.removeItem("nd_transition");
-        pendingMeta = JSON.parse(rawPending);
-      }
-    } catch {
-      pendingMeta = null;
-    }
-
+    const pendingMeta = consumeTransitionMeta();
     const isAboutPage = document.body.classList.contains("about-page");
-    const shouldRevealCurtain = !prefersReduced && Boolean(pendingMeta);
+    const shouldRevealCurtain = !prefersReduced && (isAboutPage || Boolean(pendingMeta));
 
     if (shouldRevealCurtain) {
-      const loader = document.getElementById("appLoader");
-      if (loader) loader.classList.add("is-hidden");
-
       const fallbackMeta = getRouteLabel(window.location.pathname);
-      const eyebrow = pendingMeta?.eyebrow || fallbackMeta.eyebrow;
-      const title = pendingMeta?.title || fallbackMeta.title;
-
-      const curtain = ensureCurtain(eyebrow, title);
-      curtain.classList.add("is-active", "is-cover");
-      requestAnimationFrame(() => {
-        curtain.classList.add("is-leaving");
-        if (isAboutPage) document.body.classList.add("about-entered");
-        setTimeout(() => {
-          curtain.classList.remove("is-active", "is-cover", "is-leaving");
-        }, 250);
-      });
-
+      revealWithCurtain(
+        pendingMeta?.eyebrow || fallbackMeta.eyebrow,
+        pendingMeta?.title || fallbackMeta.title,
+        isAboutPage,
+        pendingMeta ? 120 : 60
+      );
       if (isAboutPage) initAboutCards();
     } else if (isAboutPage) {
       document.body.classList.add("about-entered");

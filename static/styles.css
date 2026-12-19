@@ -1418,7 +1418,7 @@ input[type="search"]::-webkit-search-cancel-button {
   inset: 0;
   background: var(--black);
   transform: translateY(100%);
-  transition: transform 0.15s cubic-bezier(0.76, 0, 0.24, 1);
+  transition: transform 0.46s cubic-bezier(0.76, 0, 0.24, 1);
 }
 
 .nd-curtain-panel {
@@ -1429,7 +1429,7 @@ input[type="search"]::-webkit-search-cancel-button {
   align-items: center;
   justify-content: center;
   transform: translateY(100%);
-  transition: transform 0.17s cubic-bezier(0.76, 0, 0.24, 1);
+  transition: transform 0.52s cubic-bezier(0.76, 0, 0.24, 1) 0.04s;
   overflow: hidden;
 }
 
@@ -1449,12 +1449,12 @@ input[type="search"]::-webkit-search-cancel-button {
 
 .nd-curtain.is-leaving .nd-curtain-panel {
   transform: translateY(-100%);
-  transition: transform 0.22s cubic-bezier(0.76, 0, 0.24, 1);
+  transition: transform 0.56s cubic-bezier(0.76, 0, 0.24, 1);
 }
 
 .nd-curtain.is-leaving .nd-curtain-bg {
   transform: translateY(-100%);
-  transition: transform 0.24s cubic-bezier(0.76, 0, 0.24, 1) 0.02s;
+  transition: transform 0.6s cubic-bezier(0.76, 0, 0.24, 1) 0.05s;
 }
 
 .nd-curtain-content {
@@ -1518,7 +1518,7 @@ input[type="search"]::-webkit-search-cancel-button {
   height: 100%;
   width: 0%;
   background: var(--flamingo);
-  transition: width 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.14s;
 }
 
 .nd-curtain.is-cover .nd-curtain-fill {
@@ -1529,30 +1529,30 @@ input[type="search"]::-webkit-search-cancel-button {
 .about-page .hero-headline-col,
 .about-page .hero-meta-col {
   opacity: 0;
-  transform: translateY(14px);
-  transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translateY(22px);
+  transition: opacity 0.56s ease, transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .about-page.about-entered .hero-headline-col {
   opacity: 1;
   transform: translateY(0);
-  transition-delay: 0.02s;
+  transition-delay: 0.08s;
 }
 
 .about-page.about-entered .hero-meta-col {
   opacity: 1;
   transform: translateY(0);
-  transition-delay: 0.05s;
+  transition-delay: 0.18s;
 }
 
 .about-card {
   position: relative;
   cursor: pointer;
   opacity: 0;
-  transform: perspective(900px) translateY(16px) scale(0.98) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transform: perspective(900px) translateY(28px) scale(0.98) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
   transition:
-    opacity 0.24s ease calc(var(--stagger-i, 0) * 30ms + 0.04s),
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--stagger-i, 0) * 30ms + 0.04s),
+    opacity 0.52s ease calc(var(--stagger-i, 0) * 65ms + 0.14s),
+    transform 0.62s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--stagger-i, 0) * 65ms + 0.14s),
     box-shadow 0.2s ease;
   overflow: hidden;
 }
