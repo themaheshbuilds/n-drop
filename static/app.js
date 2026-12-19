@@ -215,17 +215,25 @@ function renderFeed() {
     });
 
   const displayEntries = (() => {
-    if (activeTopic !== "top") return filtered;
-    const seenDates = new Set();
-    return filtered.filter((entry) => {
-      if (seenDates.has(entry.date)) return false;
-      seenDates.add(entry.date);
-      return true;
-    });
+    if (activeTopic === "top") {
+      const seenDates = new Set();
+      return filtered.filter((entry) => {
+        if (seenDates.has(entry.date)) return false;
+        seenDates.add(entry.date);
+        return true;
+      });
+    }
+    if (activeTopic === "all" && !q) {
+      return filtered.filter((entry) => Number(entry.priority ?? 50) >= 85);
+    }
+    return filtered;
   })();
 
   if (displayEntries.length === 0) {
-    notesFeedEl.innerHTML = `<div class="empty-state">No entries yet.</div>`;
+    notesFeedEl.innerHTML =
+      activeTopic === "all" && !q && entries.length > 0
+        ? `<div class="empty-state">No TOP-tagged entries yet. Open a topic tab to browse all stories.</div>`
+        : `<div class="empty-state">No entries yet.</div>`;
     return;
   }
 

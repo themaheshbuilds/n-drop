@@ -351,7 +351,10 @@ def entry_detail(entry_id: str):
     created_ms = entry["createdAt"] or 0
     if created_ms:
         try:
-            formatted_created = datetime.fromtimestamp(created_ms / 1000).strftime("%b %d, %Y · %I:%M %p")
+            from datetime import timedelta, timezone
+
+            ist = timezone(timedelta(hours=5, minutes=30))
+            formatted_created = datetime.fromtimestamp(created_ms / 1000, tz=ist).strftime("%b %d, %Y · %I:%M %p IST")
         except Exception:
             formatted_created = ""
     else:
