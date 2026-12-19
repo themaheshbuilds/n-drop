@@ -549,26 +549,31 @@ def _is_cron_authorized() -> bool:
     return query_secret == expected
 
 
-@app.route("/api/cron/daily-news", methods=["GET", "POST"])
-def cron_daily_news():
+def _handle_cron_track(track: str):
     if not _is_cron_authorized():
         return jsonify({"error": "Unauthorized"}), 401
 
-    from news_curator import RateLimitError, get_setting, resolve_nim_api_key, run_curation_batch
+    from news_curator import RateLimitError, get_setting, resolve_nim_api_key_for_track, run_curation_batch
 
-    nim_api_key = resolve_nim_api_key(BASE_DIR)
+    norm_track = "other" if (track or "ai").strip().lower() == "other" else "ai"
+    key_label = "NVIDIA_NIM_API_KEY_OTHER" if norm_track == "other" else "NVIDIA_NIM_API_KEY"
+    nim_api_key = resolve_nim_api_key_for_track(norm_track, BASE_DIR)
     if not nim_api_key:
-        return jsonify({"error": "NVIDIA_NIM_API_KEY environment variable is not set."}), 500
+        return jsonify({"error": f"{key_label} environment variable is not set."}), 500
+
+    default_batch_env = "OTHER_NEWS_BATCH_SIZE" if norm_track == "other" else "NEWS_BATCH_SIZE"
+    default_cap_env = "OTHER_DAILY_NEWS_CAP" if norm_track == "other" else "DAILY_NEWS_CAP"
+    default_cap_val = 15 if norm_track == "other" else 30
 
     batch_size = _clamp_query_int(
-        request.args.get("batch") or get_setting("NEWS_BATCH_SIZE", BASE_DIR),
+        request.args.get("batch") or get_setting(default_batch_env, BASE_DIR),
         default=5,
         minimum=1,
         maximum=10,
     )
     daily_cap = _clamp_query_int(
-        request.args.get("cap") or get_setting("DAILY_NEWS_CAP", BASE_DIR),
-        default=30,
+        request.args.get("cap") or get_setting(default_cap_env, BASE_DIR),
+        default=default_cap_val,
         minimum=1,
         maximum=50,
     )
@@ -584,6 +589,7 @@ def cron_daily_news():
             daily_cap=daily_cap,
             target_date=today_iso(),
             model=model,
+            track=norm_track,
         )
 
         items = result.get("items") or []
@@ -598,6 +604,7 @@ def cron_daily_news():
         return jsonify(
             {
                 "status": "dry_run" if dry_run else ("added" if saved_count else result["status"]),
+                "track": norm_track,
                 "date": result["date"],
                 "added": saved_count if not dry_run else len(items),
                 "today_count": new_today_count,
@@ -624,6 +631,7 @@ def cron_daily_news():
         resp = jsonify(
             {
                 "status": "rate_limited",
+                "track": norm_track,
                 "error": str(exc),
                 "retry_after": retry_after,
                 "added": 0,
@@ -633,11 +641,21 @@ def cron_daily_news():
         resp.headers["Retry-After"] = str(retry_after)
         return resp
     except SupabaseError as exc:
-        print(f"Cron Supabase failed: {exc}", flush=True)
+        print(f"Cron Supabase failed ({norm_track}): {exc}", flush=True)
         return jsonify({"error": str(exc)}), exc.status_code
     except Exception as exc:
-        print(f"GET /api/cron/daily-news failed: {exc}", flush=True)
+        print(f"GET /api/cron/daily-news ({norm_track}) failed: {exc}", flush=True)
         return jsonify({"error": str(exc)}), 502
+
+
+@app.route("/api/cron/daily-news", methods=["GET", "POST"])
+def cron_daily_news():
+    return _handle_cron_track(request.args.get("track") or "ai")
+
+
+@app.route("/api/cron/daily-news-other", methods=["GET", "POST"])
+def cron_daily_news_other():
+    return _handle_cron_track("other")
 
 
 @app.route("/api/entries", methods=["POST"])

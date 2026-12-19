@@ -72,6 +72,62 @@ RSS_FEEDS: list[tuple[str, str, str, int]] = [
     ("General", "", "https://www.sciencedaily.com/rss/top/science.xml", 9),
 ]
 
+AI_RSS_FEEDS: list[tuple[str, str, str, int]] = [
+    item for item in RSS_FEEDS if item[0] == "Technology"
+]
+
+OTHER_RSS_FEEDS: list[tuple[str, str, str, int]] = [
+    ("World", "", "https://www.thehindu.com/news/national/feeder/default.rss", 16),
+    ("World", "", "https://indianexpress.com/section/india/feed/", 15),
+    ("World", "", "https://feeds.bbci.co.uk/news/world/rss.xml", 15),
+    ("World", "", "https://feeds.bbci.co.uk/news/politics/rss.xml", 13),
+    ("World", "", "https://www.aljazeera.com/xml/rss/all.xml", 13),
+    ("Business", "", "https://www.thehindu.com/business/feeder/default.rss", 14),
+    ("Business", "", "https://feeds.bbci.co.uk/news/business/rss.xml", 14),
+    ("Business", "", "https://techcrunch.com/category/startups/feed/", 12),
+    ("General", "", "https://www.sciencedaily.com/rss/top/science.xml", 14),
+    ("General", "", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", 13),
+]
+
+OTHER_INTERESTS = (
+    "College student in Hyderabad, India who wants crisp daily non-AI general awareness: "
+    "major Indian national news & policy, global geopolitics & world news, business/economy/markets/startups, "
+    "and big science/space/environment stories. "
+    "Skip AI model/tool launches (covered separately), crime blotter trivia, gold-rate daily tickers, "
+    "live blog stubs, gossip, hype, and duplicate headlines."
+)
+
+OTHER_SYSTEM_PROMPT = """You are a sharp friend giving the top daily NON-AI news updates (World, Politics, Business, Economy, Science).
+Given a pool of candidate headlines not yet added today, pick the {batch_size} HIGHEST-SIGNAL, NON-DUPLICATE stories remaining and rank each by real-world importance for today.
+
+Reader focus: {interests}
+
+Tone & writing rules:
+- Write mostly in crisp, simple English (85-90%), with light Telangana/Andhra Tenglish sprinkled in naturally just for vibe (10-15%, strictly in English letters — e.g. 'simple ga cheppalante', 'real-world scene', 'baga useful'). NEVER use Telugu script.
+- Direct facts only. No hype, no fluff, no emojis, no intro/outro, no robotic corporate tone.
+
+Output format rules (STRICT):
+Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
+{{
+  "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
+  "topic": "World" | "Business" | "General",
+  "subtopic": "",
+  "priority": integer from 1 to 100 (90-100 = biggest India/world/economy headline of the day; 75-89 = major policy/business/science story; 55-74 = solid general awareness story),
+  "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
+  "details": "Clear multi-part text separated by \\n\\n. First: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Last section MUST start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story.",
+  "link": "EXACT unmodified URL copied from the candidate's link field"
+}}
+
+Strict rules:
+- ONLY use topic "World", "Business", or "General" (NEVER "Technology").
+- Sort the returned JSON array from highest priority to lowest priority.
+- Prefer breadth across distinct major stories (do not pick 2 articles covering the exact same event).
+- NEVER use emojis anywhere.
+- NEVER use Telugu Unicode script; Tenglish must use English letters only.
+- NEVER fabricate or modify URLs; copy candidate link verbatim.
+- NEVER mention Mahesh or any personal reader name inside any field.
+"""
+
 DEFAULT_INTERESTS = (
     "2nd-year B.Tech CSE student & builder in Telangana, India, passionate about lightweight open-weight LLMs, "
     "local model fine-tuning, agentic automation workflows, coding tools, and SWE internship prep. "
@@ -181,7 +237,7 @@ def get_setting(name: str, base_dir: Path | None = None, default: str = "") -> s
 
 
 def resolve_nim_api_key(base_dir: Path | None = None) -> str:
-    """Return NVIDIA NIM API key from os.environ or local .env files."""
+    """Return primary NVIDIA NIM API key from os.environ or local .env files."""
     for key_name in ("NVIDIA_NIM_API_KEY", "NVIDIA_API_KEY"):
         if key_name in os.environ:
             val = (os.environ.get(key_name) or "").strip()
@@ -194,6 +250,13 @@ def resolve_nim_api_key(base_dir: Path | None = None) -> str:
             return ""
     local_env = load_local_env(base_dir)
     return (local_env.get("NVIDIA_NIM_API_KEY") or local_env.get("NVIDIA_API_KEY") or "").strip()
+
+
+def resolve_nim_api_key_for_track(track: str = "ai", base_dir: Path | None = None) -> str:
+    """Return the track-specific NVIDIA NIM API key."""
+    if (track or "ai").strip().lower() == "other":
+        return get_setting("NVIDIA_NIM_API_KEY_OTHER", base_dir)
+    return resolve_nim_api_key(base_dir)
 
 
 def strip_html(text: str) -> str:
@@ -508,6 +571,7 @@ def call_nvidia_nim(
     interests: str = DEFAULT_INTERESTS,
     endpoint: str | None = None,
     already_covered_titles: list[str] | None = None,
+    system_prompt: str | None = None,
 ) -> tuple[list[dict], str]:
     """Curate and priority-score top remaining candidates via NVIDIA NIM."""
     target_endpoint = (
@@ -542,7 +606,8 @@ def call_nvidia_nim(
                 + "\n\n"
             )
 
-    system_msg = SYSTEM_PROMPT.format(batch_size=batch_size, interests=interests)
+    prompt_template = system_prompt or SYSTEM_PROMPT
+    system_msg = prompt_template.format(batch_size=batch_size, interests=interests)
     user_msg = (
         f"{covered_block}"
         f"Pick up to {batch_size} highest-priority remaining stories from these candidates "
@@ -736,15 +801,33 @@ def run_curation_batch(
     model: str | None = None,
     interests: str | None = None,
     endpoint: str | None = None,
+    track: str = "ai",
 ) -> dict:
-    """Execute one incremental batch curation cycle for N DROP."""
+    """Execute one incremental batch curation cycle for N DROP ('ai' or 'other' track)."""
+    norm_track = "other" if (track or "ai").strip().lower() == "other" else "ai"
     day_iso = target_date or ist_today_iso()
-    today_count = sum(1 for e in existing_entries if e.get("date") == day_iso)
+
+    if norm_track == "other":
+        today_count = sum(
+            1 for e in existing_entries if e.get("date") == day_iso and e.get("topic") != "Technology"
+        )
+        feed_list = OTHER_RSS_FEEDS
+        track_interests = (interests or os.environ.get("OTHER_INTERESTS") or OTHER_INTERESTS).strip()
+        track_prompt = OTHER_SYSTEM_PROMPT
+    else:
+        today_count = sum(
+            1 for e in existing_entries if e.get("date") == day_iso and e.get("topic") == "Technology"
+        )
+        feed_list = AI_RSS_FEEDS
+        track_interests = (interests or os.environ.get("PERSONAL_INTERESTS") or DEFAULT_INTERESTS).strip()
+        track_prompt = SYSTEM_PROMPT
+
     remaining_quota = max(0, daily_cap - today_count)
 
     if remaining_quota <= 0:
         return {
             "status": "cap_reached",
+            "track": norm_track,
             "date": day_iso,
             "today_count": today_count,
             "daily_cap": daily_cap,
@@ -755,11 +838,12 @@ def run_curation_batch(
         }
 
     effective_batch = max(1, min(batch_size, remaining_quota, 10))
-    candidates, feed_errors = collect_candidates(existing_entries)
+    candidates, feed_errors = collect_candidates(existing_entries, feeds=feed_list)
 
     if not candidates:
         return {
             "status": "no_new_candidates",
+            "track": norm_track,
             "date": day_iso,
             "today_count": today_count,
             "daily_cap": daily_cap,
@@ -779,9 +863,10 @@ def run_curation_batch(
         candidates=candidates,
         batch_size=effective_batch,
         model=model,
-        interests=(interests or os.environ.get("PERSONAL_INTERESTS") or DEFAULT_INTERESTS).strip(),
+        interests=track_interests,
         endpoint=endpoint,
         already_covered_titles=already_today,
+        system_prompt=track_prompt,
     )
     items_to_save = normalize_curated_entries(
         raw_curated,
@@ -789,9 +874,15 @@ def run_curation_batch(
         existing_entries=existing_entries,
         target_date=day_iso,
     )
+    if norm_track == "other":
+        for it in items_to_save:
+            if it.get("topic") == "Technology":
+                it["topic"] = "World"
+                it["subtopic"] = ""
 
     return {
         "status": "ready" if items_to_save else "no_unique_items",
+        "track": norm_track,
         "date": day_iso,
         "today_count": today_count,
         "daily_cap": daily_cap,
