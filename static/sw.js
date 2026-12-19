@@ -1,4 +1,4 @@
-const CACHE_NAME = "ndrop-shell-v11";
+const CACHE_NAME = "ndrop-shell-v12";
 const SHELL_ASSETS = [
   "/static/styles.css",
   "/static/app.js",

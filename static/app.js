@@ -434,11 +434,27 @@ function renderFeed() {
     return;
   }
 
+  const isHomeTopGrouped = activeTopic === "all" && !q;
   const byDay = new Map();
   for (const entry of displayEntries) {
-    if (!byDay.has(entry.date)) byDay.set(entry.date, new Map());
+    if (!byDay.has(entry.date)) {
+      const dayBuckets = new Map();
+      if (isHomeTopGrouped) {
+        dayBuckets.set("Technology", []);
+        dayBuckets.set("Movies", []);
+        dayBuckets.set("Other", []);
+      }
+      byDay.set(entry.date, dayBuckets);
+    }
     const byTopic = byDay.get(entry.date);
-    const groupKey = activeTopic === "top" ? `TOP · ${entry.topic}` : entry.topic;
+    let groupKey;
+    if (activeTopic === "top") {
+      groupKey = `TOP · ${entry.topic}`;
+    } else if (isHomeTopGrouped) {
+      groupKey = entry.topic === "Technology" || entry.topic === "Movies" ? entry.topic : "Other";
+    } else {
+      groupKey = entry.topic;
+    }
     if (!byTopic.has(groupKey)) byTopic.set(groupKey, []);
     byTopic.get(groupKey).push(entry);
   }
@@ -494,6 +510,7 @@ function renderFeed() {
     topicGrid.className = "topic-grid";
 
     for (const [topic, items] of topicMap.entries()) {
+      if (items.length === 0) continue;
       const topicBlock = document.createElement("div");
       topicBlock.className = "topic-block";
 
