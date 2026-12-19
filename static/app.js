@@ -284,7 +284,11 @@ function renderFeed() {
 
     const dayCount = document.createElement("span");
     dayCount.className = "day-count";
-    dayCount.textContent = `${totalForDay} ${totalForDay === 1 ? "ITEM" : "ITEMS"}`;
+    if ((activeTopic === "all" && !q) || activeTopic === "top") {
+      dayCount.textContent = `${totalForDay} ${totalForDay === 1 ? "TOP STORY OF THE DAY" : "TOP STORIES OF THE DAY"}`;
+    } else {
+      dayCount.textContent = `${totalForDay} ${totalForDay === 1 ? "STORY" : "STORIES"}`;
+    }
 
     dayHeader.append(dayTitle, dayCount);
     daySection.appendChild(dayHeader);
