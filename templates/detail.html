@@ -50,7 +50,7 @@
       <header class="hero-band">
         <div class="hero-inner">
           <div class="hero-headline-col">
-            <div class="detail-eyebrow">{{ entry.topic }}{% if entry.subtopic %} · {{ entry.subtopic }}{% endif %} · {{ formatted_date }}</div>
+            <div class="detail-eyebrow">{{ entry.topic }}{% if entry.subtopic %} · {{ entry.subtopic }}{% endif %}</div>
             <h1 class="display-title detail-display-title">{{ entry.title }}</h1>
           </div>
         </div>
@@ -68,7 +68,10 @@
 
         <div class="detail-grid">
           <article class="detail-main-card">
-            <div class="topic-header">SUMMARY &amp; INFORMATION</div>
+            <div class="topic-header detail-card-header">
+              <span>SUMMARY &amp; INFORMATION</span>
+              <span class="detail-top-date">{{ formatted_date or entry.date }}</span>
+            </div>
             <div class="detail-body">
               {% if entry.description %}
                 <p class="detail-lead">{{ entry.description }}</p>

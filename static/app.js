@@ -152,6 +152,16 @@ function buildEntryElement(item) {
     metaActions.prepend(priorityBadge);
   }
 
+  if (item.date) {
+    const dateEl = document.createElement("span");
+    dateEl.className = "entry-date-stamp";
+    const parsed = new Date(`${item.date}T00:00:00`);
+    dateEl.textContent = Number.isNaN(parsed.getTime())
+      ? item.date
+      : parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }).toUpperCase();
+    metaActions.appendChild(dateEl);
+  }
+
   main.appendChild(metaActions);
 
   li.appendChild(main);

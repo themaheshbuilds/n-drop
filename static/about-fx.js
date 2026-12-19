@@ -48,54 +48,82 @@
     }, 520);
   }
 
-  // Intercept About / Back navigation links for seamless cinema curtain transition.
+  function getRouteLabel(pathname) {
+    if (pathname === "/about") return { eyebrow: "01 / PROFILE", title: "MAHESH" };
+    if (pathname === "/add") return { eyebrow: "MANUAL PUBLISHER", title: "ADD ENTRY" };
+    if (pathname.startsWith("/entry/")) return { eyebrow: "FULL BRIEFING", title: "STORY" };
+    return { eyebrow: "DAILY BRIEFING", title: "N DROP" };
+  }
+
+  // Intercept all internal same-origin navigation links for seamless cinema curtain transitions.
   document.addEventListener("click", (ev) => {
     const link = ev.target.closest("a[href]");
     if (!link) return;
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
-    if (link.target === "_blank") return;
+    if (link.target === "_blank" || link.hasAttribute("download")) return;
 
-    const rawHref = link.getAttribute("href") || "";
-    const isAboutPage = document.body.classList.contains("about-page");
+    const rawHref = (link.getAttribute("href") || "").trim();
+    if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) return;
 
-    if (rawHref === "/about" && !isAboutPage) {
-      ev.preventDefault();
-      sessionStorage.setItem("nd_transition", "to-about");
-      runCurtainOut("/about", "01 / PROFILE", "MAHESH");
-    } else if (rawHref === "/" && isAboutPage) {
-      ev.preventDefault();
-      sessionStorage.setItem("nd_transition", "to-feed");
-      runCurtainOut("/", "DAILY BRIEFING", "N DROP");
+    let targetUrl;
+    try {
+      targetUrl = new URL(rawHref, window.location.origin);
+    } catch {
+      return;
     }
+    if (targetUrl.origin !== window.location.origin) return;
+    if (targetUrl.pathname === window.location.pathname && targetUrl.search === window.location.search) return;
+
+    const meta = getRouteLabel(targetUrl.pathname);
+    ev.preventDefault();
+    try {
+      sessionStorage.setItem("nd_transition", JSON.stringify(meta));
+    } catch {
+      // Ignore storage errors in private browsing modes.
+    }
+    runCurtainOut(targetUrl.href, meta.eyebrow, meta.title);
   });
 
-  // Reveal animation on arrival.
+  // Reveal animation on arrival across all pages.
   window.addEventListener("DOMContentLoaded", () => {
-    const pending = sessionStorage.getItem("nd_transition");
-    if (pending) sessionStorage.removeItem("nd_transition");
+    let pendingMeta = null;
+    try {
+      const rawPending = sessionStorage.getItem("nd_transition");
+      if (rawPending) {
+        sessionStorage.removeItem("nd_transition");
+        pendingMeta = JSON.parse(rawPending);
+      }
+    } catch {
+      pendingMeta = null;
+    }
 
     const isAboutPage = document.body.classList.contains("about-page");
+    const shouldRevealCurtain = !prefersReduced && (isAboutPage || Boolean(pendingMeta));
 
-    if (isAboutPage && !prefersReduced) {
+    if (shouldRevealCurtain) {
       // Skip plain loader flash when arriving with the full curtain transition.
       const loader = document.getElementById("appLoader");
       if (loader) loader.classList.add("is-hidden");
 
-      const curtain = ensureCurtain("01 / PROFILE", "MAHESH");
+      const fallbackMeta = getRouteLabel(window.location.pathname);
+      const eyebrow = pendingMeta?.eyebrow || fallbackMeta.eyebrow;
+      const title = pendingMeta?.title || fallbackMeta.title;
+
+      const curtain = ensureCurtain(eyebrow, title);
       curtain.classList.add("is-active", "is-cover");
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           setTimeout(() => {
             curtain.classList.add("is-leaving");
-            document.body.classList.add("about-entered");
+            if (isAboutPage) document.body.classList.add("about-entered");
             setTimeout(() => {
               curtain.classList.remove("is-active", "is-cover", "is-leaving");
             }, 640);
-          }, pending === "to-about" ? 120 : 60);
+          }, pendingMeta ? 120 : 60);
         });
       });
 
-      initAboutCards();
+      if (isAboutPage) initAboutCards();
     } else if (isAboutPage) {
       document.body.classList.add("about-entered");
       initAboutCards();

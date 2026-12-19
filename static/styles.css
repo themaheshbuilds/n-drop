@@ -1869,3 +1869,32 @@ input[type="search"]::-webkit-search-cancel-button {
   text-transform: uppercase;
   line-height: 1.1;
 }
+
+.entry-date-stamp {
+  margin-left: auto;
+  font-family: "obviously-narrow", "Arial Narrow", sans-serif;
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--japanese-maple);
+  white-space: nowrap;
+}
+
+.detail-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.detail-top-date {
+  font-family: "obviously-narrow", "Arial Narrow", sans-serif;
+  font-weight: 700;
+  font-size: 0.9rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--flamingo);
+  white-space: nowrap;
+}
