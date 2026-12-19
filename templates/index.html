@@ -20,7 +20,6 @@
   <script defer src="{{ url_for('static', filename='about-fx.js', v=asset_v) }}"></script>
 </head>
 <body>
-  {% if not has_initial %}
   <div id="appLoader" class="app-loader" role="status" aria-live="polite" aria-label="Loading N DROP">
     <div class="loader-inner">
       <svg class="loader-emblem" width="96" height="96" viewBox="0 0 96 96" fill="none" aria-hidden="true">
@@ -34,7 +33,6 @@
       <div class="loader-label">LOADING BRIEFING</div>
     </div>
   </div>
-  {% endif %}
   <!-- Fixed Left Vertical Rail (Monument.tv style) -->
   <aside class="rail-nav" aria-label="Primary rail">
     <div class="rail-brand">

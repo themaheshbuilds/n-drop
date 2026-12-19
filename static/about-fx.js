@@ -212,7 +212,7 @@
     return null;
   }
 
-  function revealWithCurtain(eyebrow, title, isAboutPage, startPct = 0) {
+  function revealWithCurtain(eyebrow, title, isAboutPage, startPct = 0, waitPromise = null) {
     stopProgressAnimation();
     const loader = document.getElementById("appLoader");
     if (loader) loader.classList.add("is-hidden");
@@ -224,12 +224,36 @@
     const clampedStart = Math.max(0, Math.min(95, Number(startPct) || 0));
     const rampMs = clampedStart > 0 ? 220 : 340;
     const startTime = performance.now();
+    let readyDone = !waitPromise || typeof waitPromise.then !== "function";
+    let finishTime = readyDone ? startTime : 0;
+    let maxPct = clampedStart;
     setCurtainProgress(curtain, clampedStart);
 
+    if (!readyDone) {
+      Promise.race([
+        waitPromise,
+        new Promise((resolve) => setTimeout(resolve, 4500)),
+      ]).finally(() => {
+        readyDone = true;
+        finishTime = performance.now();
+      });
+    }
+
     const step = (now) => {
-      const t = Math.min(1, (now - startTime) / rampMs);
+      if (!readyDone) {
+        const waitElapsed = now - startTime;
+        const creep = clampedStart + (96 - clampedStart) * (1 - Math.exp(-waitElapsed / 1400));
+        maxPct = Math.max(maxPct, creep);
+        setCurtainProgress(curtain, maxPct);
+        progressRafId = requestAnimationFrame(step);
+        return;
+      }
+
+      const elapsed = now - finishTime;
+      const t = Math.min(1, elapsed / rampMs);
       const eased = 1 - Math.pow(1 - t, 3);
-      setCurtainProgress(curtain, clampedStart + (100 - clampedStart) * eased);
+      const pct = maxPct + (100 - maxPct) * eased;
+      setCurtainProgress(curtain, pct);
       if (t < 1) {
         progressRafId = requestAnimationFrame(step);
       } else {
@@ -314,11 +338,14 @@
 
     if (shouldRevealCurtain) {
       const fallbackMeta = getRouteLabel(window.location.pathname);
+      const waitHomeImages =
+        window.location.pathname === "/" && window.ndReadyPromise ? window.ndReadyPromise : null;
       revealWithCurtain(
         pendingMeta?.eyebrow || fallbackMeta.eyebrow,
         pendingMeta?.title || fallbackMeta.title,
         isAboutPage,
-        pendingMeta?.fromPct ?? 0
+        pendingMeta?.fromPct ?? 0,
+        waitHomeImages
       );
       if (isAboutPage) initAboutCards();
     } else if (isAboutPage) {

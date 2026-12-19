@@ -33,28 +33,44 @@ function createExternalIconSvg() {
 
 function loadEntryPreviewImage(url, wrapEl, imgEl) {
   const safePageUrl = safeExternalUrl(url);
-  if (!safePageUrl || !wrapEl || !imgEl) return;
-  const applyUrl = (imageUrl) => {
-    const safeImg = safeExternalUrl(imageUrl);
-    if (!safeImg) return;
-    const probe = new Image();
-    probe.onload = () => {
-      imgEl.src = safeImg;
-      wrapEl.classList.remove("hidden");
-    };
-    probe.onerror = () => wrapEl.classList.add("hidden");
-    probe.src = safeImg;
-  };
+  if (!safePageUrl || !wrapEl || !imgEl) return Promise.resolve();
+  const applyUrl = (imageUrl) =>
+    new Promise((resolve) => {
+      const safeImg = safeExternalUrl(imageUrl);
+      if (!safeImg) {
+        resolve();
+        return;
+      }
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(perImageTimer);
+        resolve();
+      };
+      const perImageTimer = setTimeout(finish, 4000);
+      const probe = new Image();
+      probe.onload = () => {
+        imgEl.src = safeImg;
+        wrapEl.classList.remove("hidden");
+        finish();
+      };
+      probe.onerror = () => {
+        wrapEl.classList.add("hidden");
+        finish();
+      };
+      probe.src = safeImg;
+    });
+
   if (previewImageCache.has(safePageUrl)) {
-    applyUrl(previewImageCache.get(safePageUrl));
-    return;
+    return applyUrl(previewImageCache.get(safePageUrl));
   }
-  fetch(`/api/preview-image?url=${encodeURIComponent(safePageUrl)}`)
+  return fetch(`/api/preview-image?url=${encodeURIComponent(safePageUrl)}`)
     .then((r) => (r.ok ? r.json() : { image: null }))
     .then((data) => {
       const imgUrl = safeExternalUrl(data?.image || "");
       previewImageCache.set(safePageUrl, imgUrl || null);
-      applyUrl(imgUrl);
+      return applyUrl(imgUrl);
     })
     .catch(() => {
       previewImageCache.set(safePageUrl, null);
@@ -133,7 +149,8 @@ let loaderProgress = 0;
 let loaderTickTimer = 0;
 
 function setLoaderProgress(pct) {
-  loaderProgress = Math.max(0, Math.min(100, pct));
+  const next = Math.max(loaderProgress, Math.min(100, pct));
+  loaderProgress = next;
   if (loaderBarFill) loaderBarFill.style.width = `${loaderProgress.toFixed(0)}%`;
   if (loaderPercentEl) loaderPercentEl.textContent = `${Math.round(loaderProgress)}%`;
 }
@@ -147,16 +164,16 @@ function hideLoader() {
   setLoaderProgress(100);
   setTimeout(() => {
     appLoader.classList.add("is-hidden");
-  }, 120);
+  }, 100);
 }
 
 if (appLoader) {
   setLoaderProgress(8);
   loaderTickTimer = setInterval(() => {
-    if (loaderProgress < 92) {
-      setLoaderProgress(loaderProgress + (92 - loaderProgress) * 0.18 + 1);
+    if (loaderProgress < 88) {
+      setLoaderProgress(loaderProgress + (88 - loaderProgress) * 0.08 + 0.5);
     }
-  }, 80);
+  }, 90);
 }
 
 function cacheEntriesSnapshot(list) {
@@ -187,8 +204,29 @@ function readBootstrappedEntries() {
   return { items: [], source: "none" };
 }
 
-// Safety timeout so the loading screen never blocks offline or slow responses
-const loaderTimeout = setTimeout(hideLoader, 2500);
+// Hard safety cap so broken third-party image CDNs can never trap the loader.
+const loaderTimeout = setTimeout(hideLoader, 5500);
+
+function waitForInitialImages(promises) {
+  if (!Array.isArray(promises) || promises.length === 0) {
+    return Promise.resolve();
+  }
+  if (loaderTickTimer) {
+    clearInterval(loaderTickTimer);
+    loaderTickTimer = 0;
+  }
+  setLoaderProgress(15);
+  let settled = 0;
+  const total = promises.length;
+  const tracked = promises.map((p) =>
+    Promise.resolve(p).then(() => {
+      settled += 1;
+      setLoaderProgress(15 + (settled / total) * 85);
+    })
+  );
+  const safetyCap = new Promise((resolve) => setTimeout(resolve, 4500));
+  return Promise.race([Promise.all(tracked), safetyCap]);
+}
 
 async function fetchInitialData() {
   const boot = readBootstrappedEntries();
@@ -197,16 +235,15 @@ async function fetchInitialData() {
     isDirty = sessionStorage.getItem("nd_entries_dirty") === "1";
   } catch {}
 
-  if (boot.items.length > 0) {
+  if (boot.items.length > 0 && boot.source === "ssr" && !isDirty) {
     entries = boot.items;
     cacheEntriesSnapshot(entries);
+    const eagerPromises = [];
+    renderFeed(eagerPromises);
+    await waitForInitialImages(eagerPromises);
     clearTimeout(loaderTimeout);
-    renderFeed();
     hideLoader();
-    // Skip redundant immediate /api/entries roundtrip when SSR already delivered fresh entries.
-    if (boot.source === "ssr" && !isDirty) {
-      return;
-    }
+    return;
   }
 
   try {
@@ -221,12 +258,16 @@ async function fetchInitialData() {
           sessionStorage.removeItem("nd_entries_dirty");
         } catch {}
       }
+    } else if (boot.items.length > 0) {
+      entries = boot.items;
     }
   } catch {
-    // Keep current state if fetch fails transiently
+    if (boot.items.length > 0) entries = boot.items;
   } finally {
+    const eagerPromises = [];
+    renderFeed(eagerPromises);
+    await waitForInitialImages(eagerPromises);
     clearTimeout(loaderTimeout);
-    renderFeed();
     hideLoader();
   }
 }
@@ -251,7 +292,7 @@ function formatDayHeading(isoDate) {
   return isoDate === today ? `Today, ${formatted}` : formatted;
 }
 
-function buildEntryElement(item) {
+function buildEntryElement(item, eagerImageCollector = null) {
   const detailUrl = `/entry/${encodeURIComponent(item.id)}`;
 
   const li = document.createElement("li");
@@ -293,7 +334,9 @@ function buildEntryElement(item) {
     thumbImg.alt = item.title || "";
     thumbWrap.appendChild(thumbImg);
     main.appendChild(thumbWrap);
-    if (previewObserver) {
+    if (Array.isArray(eagerImageCollector)) {
+      eagerImageCollector.push(loadEntryPreviewImage(safeSourceUrl, thumbWrap, thumbImg));
+    } else if (previewObserver) {
       previewObserver.observe(li);
     } else {
       loadEntryPreviewImage(safeSourceUrl, thumbWrap, thumbImg);
@@ -386,7 +429,7 @@ function buildEntryElement(item) {
   return li;
 }
 
-function renderFeed() {
+function renderFeed(eagerImageCollector = null) {
   const q = searchQuery.trim().toLowerCase();
   const filtered = entries
     .filter((entry) => {
@@ -536,12 +579,12 @@ function renderFeed() {
           subHeader.textContent = subName;
           listEl.appendChild(subHeader);
           for (const item of subItems) {
-            listEl.appendChild(buildEntryElement(item));
+            listEl.appendChild(buildEntryElement(item, eagerImageCollector));
           }
         }
       } else {
         for (const item of items) {
-          listEl.appendChild(buildEntryElement(item));
+          listEl.appendChild(buildEntryElement(item, eagerImageCollector));
         }
       }
 
@@ -998,5 +1041,5 @@ if (addNewsForm) {
 }
 
 if (notesFeedEl) {
-  fetchInitialData();
+  window.ndReadyPromise = fetchInitialData();
 }
