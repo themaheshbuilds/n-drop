@@ -7,15 +7,19 @@
   <meta name="theme-color" content="#760000" />
   <meta name="robots" content="noindex, nofollow" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icons/app-icon-192.png') }}" />
-  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/app-icon-192.png') }}" />
+  <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icons/app-icon-192.png', v=asset_v) }}" />
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/app-icon-192.png', v=asset_v) }}" />
+  <link rel="preconnect" href="https://use.typekit.net" crossorigin />
+  <link rel="preconnect" href="https://p.typekit.net" crossorigin />
   <link rel="stylesheet" href="https://use.typekit.net/wbo7wij.css" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v=asset_v) }}" />
+  <script defer src="{{ url_for('static', filename='app.js', v=asset_v) }}"></script>
+  <script defer src="{{ url_for('static', filename='about-fx.js', v=asset_v) }}"></script>
 </head>
 <body>
   <aside class="rail-nav" aria-label="Primary rail">
     <a href="/" class="rail-brand rail-brand-link" aria-label="N DROP Home">
-      <img src="{{ url_for('static', filename='icons/app-icon-192.png') }}" alt="N DROP" class="rail-emblem-img" />
+      <img src="{{ url_for('static', filename='icons/app-icon-192.png', v=asset_v) }}" alt="N DROP" class="rail-emblem-img" />
       <span class="rail-wordmark">N DROP</span>
     </a>
 
@@ -150,8 +154,5 @@
       </div>
     </footer>
   </div>
-
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
-  <script src="{{ url_for('static', filename='about-fx.js') }}"></script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -11,9 +12,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
-from flask import Flask, g, jsonify, render_template, request, send_from_directory
+from flask import Flask, jsonify, render_template, request, send_from_directory
+from markupsafe import Markup
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -117,23 +120,34 @@ def use_supabase() -> bool:
     return bool(SUPABASE_URL and SUPABASE_KEY)
 
 
-@app.before_request
-def attach_csp_nonce():
-    g.csp_nonce = secrets.token_urlsafe(16)
+def _compute_asset_version() -> str:
+    h = hashlib.sha256()
+    for rel in ("static/styles.css", "static/app.js", "static/about-fx.js", "static/icons/n-drop-banner.png"):
+        p = BASE_DIR / rel
+        if p.exists():
+            h.update(p.read_bytes())
+    return h.hexdigest()[:10]
+
+
+ASSET_VERSION = _compute_asset_version()
+
+
+def _safe_inline_json(data) -> Markup:
+    raw = json.dumps(data, separators=(",", ":"))
+    escaped = raw.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    return Markup(escaped)
 
 
 @app.context_processor
 def inject_security_context():
-    return {"csp_nonce": getattr(g, "csp_nonce", "")}
+    return {"asset_v": ASSET_VERSION}
 
 
 @app.after_request
 def apply_security_and_cache_headers(response):
-    nonce = getattr(g, "csp_nonce", "")
-    script_src = f"'self' 'nonce-{nonce}'" if nonce else "'self'"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        f"script-src {script_src}; "
+        "script-src 'self'; "
         "style-src 'self' 'unsafe-inline' https://use.typekit.net https://p.typekit.net; "
         "font-src 'self' https://use.typekit.net https://p.typekit.net data:; "
         "img-src 'self' https: data:; "
@@ -151,8 +165,42 @@ def apply_security_and_cache_headers(response):
     if request.is_secure or os.environ.get("VERCEL"):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-    if request.path == "/api/preview-image":
+    path = request.path
+    if path == "/api/preview-image":
         return response
+
+    if request.method == "GET" and response.status_code == 200:
+        if path.startswith("/static/"):
+            response.headers["Cache-Control"] = "public, max-age=604800, stale-while-revalidate=86400"
+            response.headers["CDN-Cache-Control"] = "public, s-maxage=2592000, stale-while-revalidate=86400"
+            response.headers["Vercel-CDN-Cache-Control"] = "public, s-maxage=2592000, stale-while-revalidate=86400"
+            return response
+        if path in ("/manifest.webmanifest", "/favicon.ico"):
+            response.headers["Cache-Control"] = "public, max-age=86400"
+            response.headers["CDN-Cache-Control"] = "public, s-maxage=604800"
+            response.headers["Vercel-CDN-Cache-Control"] = "public, s-maxage=604800"
+            return response
+        if path == "/sw.js":
+            response.headers["Cache-Control"] = "public, max-age=0, must-revalidate"
+            response.headers["CDN-Cache-Control"] = "public, s-maxage=60, must-revalidate"
+            response.headers["Vercel-CDN-Cache-Control"] = "public, s-maxage=60, must-revalidate"
+            return response
+        if path == "/about":
+            response.headers["Cache-Control"] = "public, max-age=120, stale-while-revalidate=86400"
+            response.headers["CDN-Cache-Control"] = "public, s-maxage=3600, stale-while-revalidate=86400"
+            response.headers["Vercel-CDN-Cache-Control"] = "public, s-maxage=3600, stale-while-revalidate=86400"
+            return response
+        if path.startswith("/entry/"):
+            response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=3600"
+            response.headers["CDN-Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=3600"
+            response.headers["Vercel-CDN-Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=3600"
+            return response
+        if path == "/" or (path == "/api/entries" and request.args.get("fresh") != "1"):
+            response.headers["Cache-Control"] = "public, max-age=15, stale-while-revalidate=300"
+            response.headers["CDN-Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
+            response.headers["Vercel-CDN-Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
+            return response
+
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["CDN-Cache-Control"] = "no-store"
     response.headers["Vercel-CDN-Cache-Control"] = "no-store"
@@ -333,16 +381,25 @@ def fetch_supabase_entries():
         raise
 
 
-def fetch_entries_and_schedule():
+def fetch_entries_and_schedule(include_schedule: bool = True):
     today = today_iso()
     if use_supabase():
-        rows = fetch_supabase_entries()
+        if include_schedule:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fut_entries = pool.submit(fetch_supabase_entries)
+                fut_sched = pool.submit(
+                    supabase_request, "GET", f"schedule?date=eq.{urllib.parse.quote(today)}&select=*"
+                )
+                rows = fut_entries.result()
+                sched_rows = fut_sched.result()
+        else:
+            rows = fetch_supabase_entries()
+            sched_rows = []
         entries = [row_to_entry(r) for r in rows]
         entries.sort(
             key=lambda e: (e.get("date") or "", int(e.get("priority") or 50), int(e.get("createdAt") or 0)),
             reverse=True,
         )
-        sched_rows = supabase_request("GET", f"schedule?date=eq.{urllib.parse.quote(today)}&select=*")
         if sched_rows:
             s = sched_rows[0]
             schedule = {
@@ -360,14 +417,17 @@ def fetch_entries_and_schedule():
             "FROM entries ORDER BY date DESC, priority DESC, created_at DESC"
         ).fetchall()
         entries = [row_to_entry(r) for r in rows]
-        sched_row = conn.execute(
-            "SELECT morning, evening FROM schedule WHERE date = ?", (today,)
-        ).fetchone()
-        schedule = {
-            "date": today,
-            "Morning": bool(sched_row["morning"]) if sched_row else False,
-            "Evening": bool(sched_row["evening"]) if sched_row else False,
-        }
+        if include_schedule:
+            sched_row = conn.execute(
+                "SELECT morning, evening FROM schedule WHERE date = ?", (today,)
+            ).fetchone()
+            schedule = {
+                "date": today,
+                "Morning": bool(sched_row["morning"]) if sched_row else False,
+                "Evening": bool(sched_row["evening"]) if sched_row else False,
+            }
+        else:
+            schedule = {"date": today, "Morning": False, "Evening": False}
     return entries, schedule
 
 
@@ -418,7 +478,15 @@ def favicon():
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    try:
+        entries, _ = fetch_entries_and_schedule(include_schedule=False)
+        initial_json = _safe_inline_json(entries)
+        has_initial = bool(entries)
+    except Exception as exc:
+        print(f"SSR index fetch failed: {exc}", flush=True)
+        initial_json = Markup("[]")
+        has_initial = False
+    return render_template("index.html", initial_entries_json=initial_json, has_initial=has_initial)
 
 
 @app.route("/about")

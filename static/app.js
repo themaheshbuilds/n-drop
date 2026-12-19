@@ -132,22 +132,75 @@ function hideLoader() {
   appLoader.classList.add("is-hidden");
 }
 
+function cacheEntriesSnapshot(list) {
+  try {
+    sessionStorage.setItem("nd_entries_cache", JSON.stringify(list));
+  } catch {}
+}
+
+function readBootstrappedEntries() {
+  const scriptEl = document.getElementById("initialEntriesData");
+  if (scriptEl && scriptEl.textContent) {
+    try {
+      const parsed = JSON.parse(scriptEl.textContent);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return { items: parsed, source: "ssr" };
+      }
+    } catch {}
+  }
+  try {
+    const raw = sessionStorage.getItem("nd_entries_cache");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return { items: parsed, source: "cache" };
+      }
+    }
+  } catch {}
+  return { items: [], source: "none" };
+}
+
 // Safety timeout so the loading screen never blocks offline or slow responses
-const loaderTimeout = setTimeout(hideLoader, 2500);
+const loaderTimeout = setTimeout(hideLoader, 1200);
 
 async function fetchInitialData() {
+  const boot = readBootstrappedEntries();
+  let isDirty = false;
   try {
-    const res = await fetch("/api/entries", { cache: "no-store" });
+    isDirty = sessionStorage.getItem("nd_entries_dirty") === "1";
+  } catch {}
+
+  if (boot.items.length > 0) {
+    entries = boot.items;
+    cacheEntriesSnapshot(entries);
+    clearTimeout(loaderTimeout);
+    renderFeed();
+    hideLoader();
+    // Skip redundant immediate /api/entries roundtrip when SSR already delivered fresh entries.
+    if (boot.source === "ssr" && !isDirty) {
+      return;
+    }
+  }
+
+  try {
+    const url = isDirty ? "/api/entries?fresh=1" : "/api/entries";
+    const res = await fetch(url, isDirty ? { cache: "no-store" } : {});
     const data = await res.json();
     if (res.ok) {
       entries = data.entries || [];
+      cacheEntriesSnapshot(entries);
+      if (isDirty) {
+        try {
+          sessionStorage.removeItem("nd_entries_dirty");
+        } catch {}
+      }
     }
   } catch {
     // Keep current state if fetch fails transiently
   } finally {
     clearTimeout(loaderTimeout);
     renderFeed();
-    setTimeout(hideLoader, 180);
+    hideLoader();
   }
 }
 
@@ -285,6 +338,10 @@ function buildEntryElement(item) {
       verifiedGateKey = gateKey.trim();
       if (data.entries) {
         entries = data.entries;
+        cacheEntriesSnapshot(entries);
+        try {
+          sessionStorage.setItem("nd_entries_dirty", "1");
+        } catch {}
         renderFeed();
       }
     });
@@ -866,10 +923,14 @@ if (addNewsForm) {
       return;
     }
     entries = data.entries || entries;
+    cacheEntriesSnapshot(entries);
     if (addModal) {
       closeModal();
       renderFeed();
     } else {
+      try {
+        sessionStorage.setItem("nd_entries_dirty", "1");
+      } catch {}
       if (activeMode === "json") {
         jsonInputEl.value = "";
       } else if (batchRowsEl) {

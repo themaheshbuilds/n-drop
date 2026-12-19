@@ -41,11 +41,8 @@
     const curtain = ensureCurtain(eyebrowText, titleText);
     curtain.classList.remove("is-leaving");
     curtain.classList.add("is-active");
-    // Double rAF guarantees initial hidden transform paints before transition.
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        curtain.classList.add("is-cover");
-      });
+      curtain.classList.add("is-cover");
     });
     setTimeout(() => {
       if (useHistoryBack) {
@@ -53,8 +50,51 @@
       } else {
         window.location.href = href;
       }
-    }, 520);
+    }, 150);
   }
+
+  const prefetchedUrls = new Set();
+  function prefetchSameOriginLink(link) {
+    if (!link) return;
+    const rawHref = (link.getAttribute("href") || "").trim();
+    if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) return;
+    let targetUrl;
+    try {
+      targetUrl = new URL(rawHref, window.location.origin);
+    } catch {
+      return;
+    }
+    if (targetUrl.origin !== window.location.origin) return;
+    if (targetUrl.pathname === window.location.pathname && targetUrl.search === window.location.search) return;
+    if (prefetchedUrls.has(targetUrl.href)) return;
+    prefetchedUrls.add(targetUrl.href);
+    const hint = document.createElement("link");
+    hint.rel = "prefetch";
+    hint.as = "document";
+    hint.href = targetUrl.href;
+    document.head.appendChild(hint);
+  }
+
+  document.addEventListener(
+    "pointerenter",
+    (ev) => {
+      const target = ev.target instanceof Element ? ev.target : null;
+      if (target) prefetchSameOriginLink(target.closest("a[href]"));
+    },
+    true
+  );
+  document.addEventListener(
+    "touchstart",
+    (ev) => {
+      const target = ev.target instanceof Element ? ev.target : null;
+      if (target) prefetchSameOriginLink(target.closest("a[href]"));
+    },
+    { passive: true }
+  );
+  document.addEventListener("focusin", (ev) => {
+    const target = ev.target instanceof Element ? ev.target : null;
+    if (target) prefetchSameOriginLink(target.closest("a[href]"));
+  });
 
   function getRouteLabel(pathname) {
     if (pathname === "/about") return { eyebrow: "01 / PROFILE", title: "MAHESH" };
@@ -111,8 +151,33 @@
     }
   });
 
-  // Reveal animation on arrival across all pages.
-  window.addEventListener("DOMContentLoaded", () => {
+  function loadDetailHeroImage() {
+    const heroWrap = document.getElementById("detailHeroImageWrap");
+    const heroImg = document.getElementById("detailHeroImage");
+    const sourceUrl = heroWrap?.dataset?.sourceUrl;
+    if (!heroWrap || !heroImg || !sourceUrl) return;
+    fetch(`/api/preview-image?url=${encodeURIComponent(sourceUrl)}`)
+      .then((r) => (r.ok ? r.json() : { image: null }))
+      .then((data) => {
+        if (!data?.image || !/^https?:\/\//i.test(data.image)) return;
+        const probe = new Image();
+        probe.onload = () => {
+          heroImg.src = data.image;
+          heroWrap.classList.remove("hidden");
+        };
+        probe.onerror = () => heroWrap.classList.add("hidden");
+        probe.src = data.image;
+      })
+      .catch(() => {});
+  }
+
+  function handleReady() {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    loadDetailHeroImage();
+
     let pendingMeta = null;
     try {
       const rawPending = sessionStorage.getItem("nd_transition");
@@ -125,10 +190,9 @@
     }
 
     const isAboutPage = document.body.classList.contains("about-page");
-    const shouldRevealCurtain = !prefersReduced && (isAboutPage || Boolean(pendingMeta));
+    const shouldRevealCurtain = !prefersReduced && Boolean(pendingMeta);
 
     if (shouldRevealCurtain) {
-      // Skip plain loader flash when arriving with the full curtain transition.
       const loader = document.getElementById("appLoader");
       if (loader) loader.classList.add("is-hidden");
 
@@ -139,15 +203,11 @@
       const curtain = ensureCurtain(eyebrow, title);
       curtain.classList.add("is-active", "is-cover");
       requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          setTimeout(() => {
-            curtain.classList.add("is-leaving");
-            if (isAboutPage) document.body.classList.add("about-entered");
-            setTimeout(() => {
-              curtain.classList.remove("is-active", "is-cover", "is-leaving");
-            }, 640);
-          }, pendingMeta ? 120 : 60);
-        });
+        curtain.classList.add("is-leaving");
+        if (isAboutPage) document.body.classList.add("about-entered");
+        setTimeout(() => {
+          curtain.classList.remove("is-active", "is-cover", "is-leaving");
+        }, 250);
       });
 
       if (isAboutPage) initAboutCards();
@@ -155,7 +215,13 @@
       document.body.classList.add("about-entered");
       initAboutCards();
     }
-  });
+  }
+
+  if (document.readyState === "loading") {
+    window.addEventListener("DOMContentLoaded", handleReady);
+  } else {
+    handleReady();
+  }
 
   function initAboutCards() {
     const cards = Array.from(document.querySelectorAll(".about-card"));

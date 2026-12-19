@@ -9,12 +9,18 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="N DROP" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icons/app-icon-192.png') }}" />
-  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/app-icon-192.png') }}" />
+  <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icons/app-icon-192.png', v=asset_v) }}" />
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/app-icon-192.png', v=asset_v) }}" />
+  <link rel="preconnect" href="https://use.typekit.net" crossorigin />
+  <link rel="preconnect" href="https://p.typekit.net" crossorigin />
+  <link rel="preload" as="image" href="{{ url_for('static', filename='icons/n-drop-banner.png', v=asset_v) }}" />
   <link rel="stylesheet" href="https://use.typekit.net/wbo7wij.css" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v=asset_v) }}" />
+  <script defer src="{{ url_for('static', filename='app.js', v=asset_v) }}"></script>
+  <script defer src="{{ url_for('static', filename='about-fx.js', v=asset_v) }}"></script>
 </head>
 <body>
+  {% if not has_initial %}
   <div id="appLoader" class="app-loader" role="status" aria-live="polite" aria-label="Loading N DROP">
     <div class="loader-inner">
       <svg class="loader-emblem" width="96" height="96" viewBox="0 0 96 96" fill="none" aria-hidden="true">
@@ -27,10 +33,11 @@
       <div class="loader-label">LOADING BRIEFING</div>
     </div>
   </div>
+  {% endif %}
   <!-- Fixed Left Vertical Rail (Monument.tv style) -->
   <aside class="rail-nav" aria-label="Primary rail">
     <div class="rail-brand">
-      <img src="{{ url_for('static', filename='icons/app-icon-192.png') }}" alt="N DROP" class="rail-emblem-img" />
+      <img src="{{ url_for('static', filename='icons/app-icon-192.png', v=asset_v) }}" alt="N DROP" class="rail-emblem-img" />
       <span class="rail-wordmark">N DROP</span>
     </div>
 
@@ -47,7 +54,7 @@
       <div class="hero-inner">
         <div class="hero-headline-col">
           <h1 class="sr-only">N DROP</h1>
-          <img src="{{ url_for('static', filename='icons/n-drop-banner.png') }}" alt="N DROP" class="hero-logo-banner" fetchpriority="high" />
+          <img src="{{ url_for('static', filename='icons/n-drop-banner.png', v=asset_v) }}" alt="N DROP" class="hero-logo-banner" fetchpriority="high" />
         </div>
         <div class="hero-meta-col">
           <p class="editorial-subhead">Daily news &amp; notes organized by day and topic.</p>
@@ -102,12 +109,6 @@
     </footer>
   </div>
 
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
-  <script src="{{ url_for('static', filename='about-fx.js') }}"></script>
-  <script nonce="{{ csp_nonce }}">
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
-  </script>
+  <script id="initialEntriesData" type="application/json">{{ initial_entries_json }}</script>
 </body>
 </html>
