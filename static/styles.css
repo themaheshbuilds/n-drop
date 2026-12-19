@@ -669,10 +669,20 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 
 .loader-bar-fill {
-  width: 42%;
+  width: 0%;
   height: 100%;
   background: var(--flamingo);
-  animation: loaderSlide 0.9s ease-in-out infinite alternate;
+  transition: width 0.12s linear;
+}
+
+.loader-percent {
+  font-family: "obviously-narrow", "Arial Narrow", sans-serif;
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+  color: var(--flamingo);
+  line-height: 1;
 }
 
 .loader-label {
@@ -682,15 +692,6 @@ input[type="search"]::-webkit-search-cancel-button {
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--aths-special);
-}
-
-@keyframes loaderSlide {
-  from {
-    transform: translateX(-20%);
-  }
-  to {
-    transform: translateX(160%);
-  }
 }
 
 /* Band 3: Monument Dark Footer (#020202 / #eee3d1) */
@@ -1518,11 +1519,26 @@ input[type="search"]::-webkit-search-cancel-button {
   height: 100%;
   width: 0%;
   background: var(--flamingo);
-  transition: width 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.14s;
 }
 
-.nd-curtain.is-cover .nd-curtain-fill {
-  width: 100%;
+.nd-curtain-percent {
+  margin-top: 12px;
+  font-family: "obviously-narrow", "Arial Narrow", sans-serif;
+  font-weight: 700;
+  font-size: 1rem;
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+  color: var(--flamingo);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.nd-curtain.is-cover .nd-curtain-percent {
+  opacity: 1;
+}
+
+.nd-curtain.is-leaving .nd-curtain-percent {
+  opacity: 0;
 }
 
 /* Orchestrated entrance on /about */

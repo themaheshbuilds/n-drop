@@ -127,9 +127,36 @@ const batchRowsEl = document.getElementById("batchRows");
 const addRowBtn = document.getElementById("addRowBtn");
 const appLoader = document.getElementById("appLoader");
 
+const loaderBarFill = document.getElementById("loaderBarFill");
+const loaderPercentEl = document.getElementById("loaderPercent");
+let loaderProgress = 0;
+let loaderTickTimer = 0;
+
+function setLoaderProgress(pct) {
+  loaderProgress = Math.max(0, Math.min(100, pct));
+  if (loaderBarFill) loaderBarFill.style.width = `${loaderProgress.toFixed(0)}%`;
+  if (loaderPercentEl) loaderPercentEl.textContent = `${Math.round(loaderProgress)}%`;
+}
+
 function hideLoader() {
+  if (loaderTickTimer) {
+    clearInterval(loaderTickTimer);
+    loaderTickTimer = 0;
+  }
   if (!appLoader || appLoader.classList.contains("is-hidden")) return;
-  appLoader.classList.add("is-hidden");
+  setLoaderProgress(100);
+  setTimeout(() => {
+    appLoader.classList.add("is-hidden");
+  }, 120);
+}
+
+if (appLoader) {
+  setLoaderProgress(8);
+  loaderTickTimer = setInterval(() => {
+    if (loaderProgress < 92) {
+      setLoaderProgress(loaderProgress + (92 - loaderProgress) * 0.18 + 1);
+    }
+  }, 80);
 }
 
 function cacheEntriesSnapshot(list) {
@@ -161,7 +188,7 @@ function readBootstrappedEntries() {
 }
 
 // Safety timeout so the loading screen never blocks offline or slow responses
-const loaderTimeout = setTimeout(hideLoader, 1200);
+const loaderTimeout = setTimeout(hideLoader, 2500);
 
 async function fetchInitialData() {
   const boot = readBootstrappedEntries();

@@ -2,6 +2,23 @@
   const prefersReduced =
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  let progressRafId = 0;
+
+  function stopProgressAnimation() {
+    if (progressRafId) {
+      cancelAnimationFrame(progressRafId);
+      progressRafId = 0;
+    }
+  }
+
+  function setCurtainProgress(curtain, pct) {
+    const clamped = Math.max(0, Math.min(100, pct));
+    const fill = curtain.querySelector(".nd-curtain-fill");
+    const label = curtain.querySelector(".nd-curtain-percent");
+    if (fill) fill.style.width = `${clamped.toFixed(1)}%`;
+    if (label) label.textContent = `${Math.round(clamped)}%`;
+  }
+
   function ensureCurtain(eyebrowText, titleText) {
     let curtain = document.getElementById("ndCurtain");
     if (!curtain) {
@@ -17,6 +34,7 @@
             <div class="nd-curtain-eyebrow"></div>
             <div class="nd-curtain-title"></div>
             <div class="nd-curtain-track"><div class="nd-curtain-fill"></div></div>
+            <div class="nd-curtain-percent">0%</div>
           </div>
         </div>
       `;
@@ -27,6 +45,27 @@
     if (eye && eyebrowText) eye.textContent = eyebrowText;
     if (title && titleText) title.textContent = titleText;
     return curtain;
+  }
+
+  function animateCurtainOutProgress(curtain, durationMs) {
+    stopProgressAnimation();
+    const startTime = performance.now();
+    const step = (now) => {
+      const elapsed = now - startTime;
+      if (elapsed <= durationMs) {
+        const t = elapsed / durationMs;
+        const eased = 1 - Math.pow(1 - t, 3);
+        setCurtainProgress(curtain, eased * 75);
+      } else {
+        // If browser/network waits longer before switching pages, creep smoothly toward 97%.
+        const overtime = elapsed - durationMs;
+        const creep = 75 + 22 * (1 - Math.exp(-overtime / 1800));
+        setCurtainProgress(curtain, creep);
+      }
+      progressRafId = requestAnimationFrame(step);
+    };
+    setCurtainProgress(curtain, 0);
+    progressRafId = requestAnimationFrame(step);
   }
 
   function runCurtainOut(href, eyebrowText, titleText, useHistoryBack = false) {
@@ -41,6 +80,7 @@
     const curtain = ensureCurtain(eyebrowText, titleText);
     curtain.classList.remove("is-leaving");
     curtain.classList.add("is-active");
+    animateCurtainOutProgress(curtain, 560);
     // Double rAF guarantees initial hidden transform paints before transition.
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -53,7 +93,7 @@
       } else {
         window.location.href = href;
       }
-    }, 600);
+    }, 560);
   }
 
   const prefetchedUrls = new Set();
@@ -135,7 +175,7 @@
       }
     }
 
-    const meta = getRouteLabel(targetUrl.pathname);
+    const meta = { ...getRouteLabel(targetUrl.pathname), fromPct: 75 };
     ev.preventDefault();
     try {
       sessionStorage.setItem("nd_transition", JSON.stringify(meta));
@@ -158,22 +198,42 @@
     return null;
   }
 
-  function revealWithCurtain(eyebrow, title, isAboutPage, holdMs) {
+  function revealWithCurtain(eyebrow, title, isAboutPage, startPct = 0) {
+    stopProgressAnimation();
     const loader = document.getElementById("appLoader");
     if (loader) loader.classList.add("is-hidden");
 
     const curtain = ensureCurtain(eyebrow, title);
     curtain.classList.remove("is-leaving");
     curtain.classList.add("is-active", "is-cover");
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
+
+    const clampedStart = Math.max(0, Math.min(95, Number(startPct) || 0));
+    const rampMs = clampedStart > 0 ? 220 : 340;
+    const startTime = performance.now();
+    setCurtainProgress(curtain, clampedStart);
+
+    const step = (now) => {
+      const t = Math.min(1, (now - startTime) / rampMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setCurtainProgress(curtain, clampedStart + (100 - clampedStart) * eased);
+      if (t < 1) {
+        progressRafId = requestAnimationFrame(step);
+      } else {
+        progressRafId = 0;
+        setCurtainProgress(curtain, 100);
         setTimeout(() => {
           curtain.classList.add("is-leaving");
           if (isAboutPage) document.body.classList.add("about-entered");
           setTimeout(() => {
             curtain.classList.remove("is-active", "is-cover", "is-leaving");
           }, 640);
-        }, holdMs);
+        }, 80);
+      }
+    };
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        progressRafId = requestAnimationFrame(step);
       });
     });
   }
@@ -181,6 +241,7 @@
   // Play the smooth upward curtain reveal even when browser restores from bfcache on Back.
   window.addEventListener("pageshow", (ev) => {
     if (!ev.persisted) return;
+    stopProgressAnimation();
     const curtain = document.getElementById("ndCurtain");
     const pendingMeta = consumeTransitionMeta();
     const isAboutPage = document.body.classList.contains("about-page");
@@ -192,7 +253,7 @@
         pendingMeta?.eyebrow || fallbackMeta.eyebrow,
         pendingMeta?.title || fallbackMeta.title,
         isAboutPage,
-        pendingMeta ? 120 : 60
+        pendingMeta?.fromPct ?? 75
       );
       if (isAboutPage) initAboutCards();
       return;
@@ -243,7 +304,7 @@
         pendingMeta?.eyebrow || fallbackMeta.eyebrow,
         pendingMeta?.title || fallbackMeta.title,
         isAboutPage,
-        pendingMeta ? 120 : 60
+        pendingMeta?.fromPct ?? 0
       );
       if (isAboutPage) initAboutCards();
     } else if (isAboutPage) {
