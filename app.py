@@ -782,6 +782,49 @@ def cron_daily_news_other():
     return _handle_cron_track("other")
 
 
+@app.route("/api/cron/dedupe", methods=["GET", "POST"])
+def cron_dedupe_entries():
+    if not _is_cron_authorized():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    dry_run = (request.args.get("dry_run") or "").strip().lower() in ("1", "true", "yes")
+    try:
+        from news_curator import find_duplicate_entries
+
+        entries, _ = fetch_entries_and_schedule()
+        dupes = find_duplicate_entries(entries)
+        dupe_ids = [d["id"] for d in dupes if d.get("id")]
+
+        if dupe_ids and not dry_run:
+            if use_supabase():
+                for start in range(0, len(dupe_ids), 40):
+                    chunk = dupe_ids[start : start + 40]
+                    quoted = ",".join(urllib.parse.quote(eid, safe="") for eid in chunk)
+                    supabase_request("DELETE", f"entries?id=in.({quoted})")
+            else:
+                placeholders = ",".join("?" for _ in dupe_ids)
+                with get_db() as conn:
+                    conn.execute(f"DELETE FROM entries WHERE id IN ({placeholders})", dupe_ids)
+
+        return jsonify(
+            {
+                "status": "dry_run" if dry_run else "cleaned",
+                "total_before": len(entries),
+                "removed": len(dupe_ids) if not dry_run else 0,
+                "duplicates_found": len(dupe_ids),
+                "remaining_total": len(entries) - (len(dupe_ids) if not dry_run else 0),
+                "duplicates": [
+                    {"id": d.get("id"), "priority": d.get("priority"), "title": d.get("title")}
+                    for d in dupes
+                ],
+            }
+        )
+    except SupabaseError as exc:
+        return jsonify({"error": str(exc)}), exc.status_code
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 502
+
+
 @app.route("/api/entries", methods=["POST"])
 def add_entries():
     payload = parse_incoming_payload()

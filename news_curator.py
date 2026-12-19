@@ -792,6 +792,37 @@ def normalize_curated_entries(
     return cleaned_items
 
 
+def find_duplicate_entries(entries: list[dict]) -> list[dict]:
+    """Return lower-priority/duplicate entries matching by URL, normalized title, or near-duplicate tokens."""
+    ordered = sorted(
+        entries,
+        key=lambda e: (-int(e.get("priority") or 50), -int(e.get("createdAt") or 0)),
+    )
+    seen_links: set[str] = set()
+    seen_titles: set[str] = set()
+    seen_tokens: list[frozenset[str]] = []
+    dupes: list[dict] = []
+
+    for e in ordered:
+        nl = normalize_url(e.get("link", ""))
+        nt = normalize_title_key(e.get("title", ""))
+        toks = _title_tokens(e.get("title", ""))
+        if (
+            (nl and nl in seen_links)
+            or (nt and nt in seen_titles)
+            or _is_near_duplicate(toks, seen_tokens)
+        ):
+            dupes.append(e)
+        else:
+            if nl:
+                seen_links.add(nl)
+            if nt:
+                seen_titles.add(nt)
+            if toks:
+                seen_tokens.append(toks)
+    return dupes
+
+
 def send_alert_email(
     subject: str,
     body: str,
