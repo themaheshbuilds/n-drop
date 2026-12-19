@@ -7,6 +7,7 @@ import html
 import json
 import os
 import re
+import smtplib
 import time
 import urllib.error
 import urllib.parse
@@ -14,17 +15,16 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from pathlib import Path
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
 NVIDIA_NIM_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
-DEFAULT_NIM_MODEL = "poolside/laguna-xs-2.1"
+DEFAULT_NIM_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 FALLBACK_NIM_MODELS = (
-    "poolside/laguna-xs-2.1",
-    "qwen/qwen4-35b-a3b",
     "nvidia/nemotron-3.5-lightning-30b-a3b",
-    "thinkingmachines/inkling-2-mini",
+    "poolside/laguna-xs-2.1",
 )
 
 
@@ -395,7 +395,7 @@ def _parse_pub_timestamp(raw_date: str) -> float:
         return 0.0
 
 
-def fetch_url(url: str, timeout: int = 5) -> bytes:
+def fetch_url(url: str, timeout: int = 4) -> bytes:
     req = urllib.request.Request(
         url,
         headers={
@@ -471,8 +471,8 @@ def parse_feed(
 def collect_candidates(
     existing_entries: list[dict],
     feeds: list[tuple[str, str, str, int]] | None = None,
-    per_feed_limit: int = 4,
-    max_candidates: int = 45,
+    per_feed_limit: int = 2,
+    max_candidates: int = 22,
 ) -> tuple[list[dict], list[dict]]:
     """Fetch feeds in parallel, deduplicate against existing entries, and pre-rank candidates."""
     feed_list = feeds or RSS_FEEDS
@@ -492,7 +492,7 @@ def collect_candidates(
     fetched_batches: list[list[dict]] = []
     errors: list[dict] = []
 
-    with ThreadPoolExecutor(max_workers=16) as pool:
+    with ThreadPoolExecutor(max_workers=20) as pool:
         future_map = {
             pool.submit(parse_feed, t, sub, url, weight, per_feed_limit): url
             for t, sub, url, weight in feed_list
@@ -631,7 +631,7 @@ def call_nvidia_nim(
             ],
             "temperature": 0.45,
             "top_p": 0.9,
-            "max_tokens": min(4096, max(1800, batch_size * 620)),
+            "max_tokens": min(2600, max(1200, batch_size * 480)),
             "stream": False,
         }
         if any(tag in candidate_model.lower() for tag in ("qwen", "nemotron", "glm", "minimax")):
@@ -647,7 +647,7 @@ def call_nvidia_nim(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=11) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             err_body = err.read().decode("utf-8", errors="replace")
@@ -660,8 +660,8 @@ def call_nvidia_nim(
                 except (TypeError, ValueError):
                     retry_sec = 2
                 max_retry_after = max(max_retry_after or 0, retry_sec)
-                if idx_model + 1 < len(models_to_try) and total_slept < 5.0:
-                    pause = min(float(retry_sec), 2.5, 5.0 - total_slept)
+                if idx_model + 1 < len(models_to_try) and total_slept < 3.0:
+                    pause = min(float(retry_sec), 1.5, 3.0 - total_slept)
                     if pause > 0:
                         time.sleep(pause)
                         total_slept += pause
@@ -792,6 +792,64 @@ def normalize_curated_entries(
     return cleaned_items
 
 
+def send_alert_email(
+    subject: str,
+    body: str,
+    base_dir: Path | None = None,
+) -> tuple[bool, str]:
+    """Send a failure alert email via Resend API or SMTP (Gmail SSL). Never raises."""
+    to_email = get_setting("ADMIN_EMAIL", base_dir) or get_setting("SMTP_EMAIL", base_dir)
+    if not to_email:
+        return False, "No ADMIN_EMAIL or SMTP_EMAIL configured"
+
+    resend_key = get_setting("RESEND_API_KEY", base_dir)
+    from_email = get_setting("SMTP_EMAIL", base_dir) or "onboarding@resend.dev"
+
+    # Try SMTP first when both SMTP_EMAIL and SMTP_PASSWORD are set (works for any recipient without domain verification).
+    smtp_email = get_setting("SMTP_EMAIL", base_dir)
+    smtp_password = get_setting("SMTP_PASSWORD", base_dir)
+    if smtp_email and smtp_password:
+        try:
+            msg = EmailMessage()
+            msg["Subject"] = subject
+            msg["From"] = smtp_email
+            msg["To"] = to_email
+            msg.set_content(body)
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=8) as server:
+                server.login(smtp_email, smtp_password)
+                server.send_message(msg)
+            return True, "smtp"
+        except Exception as exc:
+            smtp_err = str(exc)
+            if not resend_key:
+                return False, f"smtp_error: {smtp_err}"
+
+    if resend_key:
+        try:
+            payload = {
+                "from": from_email if "resend.dev" in from_email else "N DROP Alerts <onboarding@resend.dev>",
+                "to": [to_email],
+                "subject": subject,
+                "text": body,
+            }
+            req = urllib.request.Request(
+                "https://api.resend.com/emails",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {resend_key}",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                if resp.status in (200, 201):
+                    return True, "resend"
+        except Exception as exc:
+            return False, f"resend_error: {exc}"
+
+    return False, "No working email transport configured"
+
+
 def run_curation_batch(
     existing_entries: list[dict],
     api_key: str,
@@ -873,7 +931,7 @@ def run_curation_batch(
         candidates=candidates,
         existing_entries=existing_entries,
         target_date=day_iso,
-    )
+    )[:effective_batch]
     if norm_track == "other":
         for it in items_to_save:
             if it.get("topic") == "Technology":

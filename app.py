@@ -553,13 +553,45 @@ def _handle_cron_track(track: str):
     if not _is_cron_authorized():
         return jsonify({"error": "Unauthorized"}), 401
 
-    from news_curator import RateLimitError, get_setting, resolve_nim_api_key_for_track, run_curation_batch
+    from news_curator import (
+        RateLimitError,
+        get_setting,
+        ist_today_iso,
+        resolve_nim_api_key_for_track,
+        run_curation_batch,
+        send_alert_email,
+    )
 
     norm_track = "other" if (track or "ai").strip().lower() == "other" else "ai"
+    track_label = "World & General" if norm_track == "other" else "AI & Tech"
     key_label = "NVIDIA_NIM_API_KEY_OTHER" if norm_track == "other" else "NVIDIA_NIM_API_KEY"
+    dry_run = (request.args.get("dry_run") or "").strip().lower() in ("1", "true", "yes")
+
+    def notify_failure(reason: str, details: str) -> bool:
+        if dry_run:
+            return False
+        now_ist = ist_today_iso()
+        ok, transport = send_alert_email(
+            subject=f"[N DROP ALERT] {track_label} hourly job failed ({reason})",
+            body=(
+                f"N DROP scheduled news job did not complete.\n\n"
+                f"Track: {track_label} ({norm_track})\n"
+                f"Date (IST): {now_ist}\n"
+                f"Reason: {reason}\n"
+                f"Details: {details}\n\n"
+                f"Check: https://n-drop.vercel.app"
+            ),
+            base_dir=BASE_DIR,
+        )
+        if not ok:
+            print(f"Alert email failed ({transport})", flush=True)
+        return ok
+
     nim_api_key = resolve_nim_api_key_for_track(norm_track, BASE_DIR)
     if not nim_api_key:
-        return jsonify({"error": f"{key_label} environment variable is not set."}), 500
+        err_msg = f"{key_label} environment variable is not set."
+        emailed = notify_failure("missing_api_key", err_msg)
+        return jsonify({"error": err_msg, "alert_emailed": emailed}), 500
 
     default_batch_env = "OTHER_NEWS_BATCH_SIZE" if norm_track == "other" else "NEWS_BATCH_SIZE"
     default_cap_env = "OTHER_DAILY_NEWS_CAP" if norm_track == "other" else "DAILY_NEWS_CAP"
@@ -567,7 +599,7 @@ def _handle_cron_track(track: str):
 
     batch_size = _clamp_query_int(
         request.args.get("batch") or get_setting(default_batch_env, BASE_DIR),
-        default=5,
+        default=3,
         minimum=1,
         maximum=10,
     )
@@ -577,7 +609,6 @@ def _handle_cron_track(track: str):
         minimum=1,
         maximum=50,
     )
-    dry_run = (request.args.get("dry_run") or "").strip().lower() in ("1", "true", "yes")
     model = (request.args.get("model") or get_setting("NVIDIA_NIM_MODEL", BASE_DIR) or "").strip() or None
 
     try:
@@ -601,9 +632,14 @@ def _handle_cron_track(track: str):
                 saved_count = len(rows)
 
         new_today_count = result["today_count"] + saved_count
+        final_status = "dry_run" if dry_run else ("added" if saved_count else result["status"])
+        emailed = False
+        if not dry_run and final_status in ("no_unique_items", "no_new_candidates") and new_today_count < daily_cap:
+            emailed = notify_failure(final_status, f"today_count={new_today_count}/{daily_cap}, candidates={result.get('candidate_count', 0)}")
+
         return jsonify(
             {
-                "status": "dry_run" if dry_run else ("added" if saved_count else result["status"]),
+                "status": final_status,
                 "track": norm_track,
                 "date": result["date"],
                 "added": saved_count if not dry_run else len(items),
@@ -613,6 +649,7 @@ def _handle_cron_track(track: str):
                 "model": result.get("model"),
                 "candidate_count": result.get("candidate_count", 0),
                 "feed_errors_count": len(result.get("feed_errors") or []),
+                "alert_emailed": emailed,
                 "items": [
                     {
                         "id": it["id"],
@@ -628,6 +665,7 @@ def _handle_cron_track(track: str):
         )
     except RateLimitError as exc:
         retry_after = exc.retry_after or 300
+        emailed = notify_failure("rate_limited", str(exc))
         resp = jsonify(
             {
                 "status": "rate_limited",
@@ -635,6 +673,7 @@ def _handle_cron_track(track: str):
                 "error": str(exc),
                 "retry_after": retry_after,
                 "added": 0,
+                "alert_emailed": emailed,
             }
         )
         resp.status_code = 429
@@ -642,10 +681,12 @@ def _handle_cron_track(track: str):
         return resp
     except SupabaseError as exc:
         print(f"Cron Supabase failed ({norm_track}): {exc}", flush=True)
-        return jsonify({"error": str(exc)}), exc.status_code
+        emailed = notify_failure("supabase_error", str(exc))
+        return jsonify({"error": str(exc), "alert_emailed": emailed}), exc.status_code
     except Exception as exc:
         print(f"GET /api/cron/daily-news ({norm_track}) failed: {exc}", flush=True)
-        return jsonify({"error": str(exc)}), 502
+        emailed = notify_failure("unexpected_error", str(exc))
+        return jsonify({"error": str(exc), "alert_emailed": emailed}), 502
 
 
 @app.route("/api/cron/daily-news", methods=["GET", "POST"])
