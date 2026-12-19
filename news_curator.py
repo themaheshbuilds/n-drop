@@ -35,7 +35,7 @@ class RateLimitError(RuntimeError):
         super().__init__(message)
         self.retry_after = retry_after
 
-VALID_TOPICS = ("World", "Technology", "Business", "General")
+VALID_TOPICS = ("World", "Technology", "Business", "Movies", "General")
 TECH_SUBTOPICS = ("AI Tools", "Newly Released AI Tools", "Other News")
 TOPIC_LOOKUP = {t.lower(): t for t in VALID_TOPICS}
 SUBTOPIC_LOOKUP = {s.lower(): s for s in TECH_SUBTOPICS}
@@ -88,6 +88,54 @@ OTHER_RSS_FEEDS: list[tuple[str, str, str, int]] = [
     ("General", "", "https://www.sciencedaily.com/rss/top/science.xml", 14),
     ("General", "", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", 13),
 ]
+
+MOVIES_RSS_FEEDS: list[tuple[str, str, str, int]] = [
+    ("Movies", "", "https://indianexpress.com/section/entertainment/telugu/feed/", 17),
+    ("Movies", "", "https://www.thehindu.com/entertainment/movies/feeder/default.rss", 16),
+    ("Movies", "", "https://indianexpress.com/section/entertainment/feed/", 15),
+    ("Movies", "", "https://variety.com/v/film/feed/", 15),
+    ("Movies", "", "https://deadline.com/category/film/feed/", 14),
+    ("Movies", "", "https://www.hollywoodreporter.com/c/movies/feed/", 14),
+    ("Movies", "", "https://www.bollywoodhungama.com/rss/news.xml", 12),
+    ("Movies", "", "https://collider.com/feed/", 12),
+]
+
+MOVIES_INTERESTS = (
+    "College student in Hyderabad, India who follows Telugu (Tollywood), Indian cinema, and major global/Hollywood films: "
+    "big theatrical releases, OTT premiere dates, trailers, box office milestones, director/actor announcements, and film industry craft. "
+    "Skip petty celebrity gossip, paparazzi rumours, and clickbait."
+)
+
+MOVIES_SYSTEM_PROMPT = """You are a sharp friend giving the top daily MOVIES & FILM INDUSTRY updates (Tollywood, Indian Cinema, Hollywood, Streaming).
+Given a pool of candidate headlines not yet added today, pick the {batch_size} HIGHEST-SIGNAL, NON-DUPLICATE movie stories remaining and rank each by real-world buzz and importance for today.
+
+Reader focus: {interests}
+
+Tone & writing rules:
+- Write mostly in crisp, simple English (85-90%), with light Telangana/Andhra Tenglish sprinkled in naturally just for vibe (10-15%, strictly in English letters — e.g. 'simple ga cheppalante', 'real-world scene', 'baga hyped'). NEVER use Telugu script.
+- Direct facts only. No hype, no fluff, no emojis, no intro/outro.
+
+Output format rules (STRICT):
+Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
+{{
+  "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
+  "topic": "Movies",
+  "subtopic": "",
+  "priority": integer from 1 to 100 (90-100 = major Telugu/Indian/global blockbuster release, trailer, or box-office milestone; 75-89 = notable OTT premiere, casting, or review; 55-74 = solid film industry update),
+  "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
+  "details": "Clear multi-part text separated by \\n\\n. First: 1-2 short, easy-to-understand paragraphs explaining what happened and why film fans care in crisp English (85-90%) with light natural Tenglish (10-15%). Last section MUST start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering key facts (release date, cast/director, platform, or numbers).",
+  "link": "EXACT unmodified URL copied from the candidate's link field"
+}}
+
+Strict rules:
+- ALWAYS use topic "Movies" and subtopic "".
+- Sort the returned JSON array from highest priority to lowest priority.
+- Prefer breadth across distinct movies/stories (do not pick 2 articles covering the exact same film event).
+- NEVER use emojis anywhere.
+- NEVER use Telugu Unicode script; Tenglish must use English letters only.
+- NEVER fabricate or modify URLs; copy candidate link verbatim.
+- NEVER mention Mahesh or any personal reader name inside any field.
+"""
 
 OTHER_INTERESTS = (
     "College student in Hyderabad, India who wants crisp daily non-AI general awareness: "
@@ -254,8 +302,11 @@ def resolve_nim_api_key(base_dir: Path | None = None) -> str:
 
 def resolve_nim_api_key_for_track(track: str = "ai", base_dir: Path | None = None) -> str:
     """Return the track-specific NVIDIA NIM API key."""
-    if (track or "ai").strip().lower() == "other":
+    norm = (track or "ai").strip().lower()
+    if norm == "other":
         return get_setting("NVIDIA_NIM_API_KEY_OTHER", base_dir)
+    if norm == "movies":
+        return get_setting("NVIDIA_NIM_API_KEY_MOVIES", base_dir)
     return resolve_nim_api_key(base_dir)
 
 
@@ -892,17 +943,25 @@ def run_curation_batch(
     endpoint: str | None = None,
     track: str = "ai",
 ) -> dict:
-    """Execute one incremental batch curation cycle for N DROP ('ai' or 'other' track)."""
-    norm_track = "other" if (track or "ai").strip().lower() == "other" else "ai"
+    """Execute one incremental batch curation cycle for N DROP ('ai', 'other', or 'movies' track)."""
+    raw_track = (track or "ai").strip().lower()
+    norm_track = raw_track if raw_track in ("other", "movies") else "ai"
     day_iso = target_date or ist_today_iso()
 
     if norm_track == "other":
         today_count = sum(
-            1 for e in existing_entries if e.get("date") == day_iso and e.get("topic") != "Technology"
+            1 for e in existing_entries if e.get("date") == day_iso and e.get("topic") not in ("Technology", "Movies")
         )
         feed_list = OTHER_RSS_FEEDS
         track_interests = (interests or os.environ.get("OTHER_INTERESTS") or OTHER_INTERESTS).strip()
         track_prompt = OTHER_SYSTEM_PROMPT
+    elif norm_track == "movies":
+        today_count = sum(
+            1 for e in existing_entries if e.get("date") == day_iso and e.get("topic") == "Movies"
+        )
+        feed_list = MOVIES_RSS_FEEDS
+        track_interests = (interests or os.environ.get("MOVIES_INTERESTS") or MOVIES_INTERESTS).strip()
+        track_prompt = MOVIES_SYSTEM_PROMPT
     else:
         today_count = sum(
             1 for e in existing_entries if e.get("date") == day_iso and e.get("topic") == "Technology"
@@ -967,9 +1026,13 @@ def run_curation_batch(
     )[:effective_batch]
     if norm_track == "other":
         for it in items_to_save:
-            if it.get("topic") == "Technology":
+            if it.get("topic") in ("Technology", "Movies"):
                 it["topic"] = "World"
                 it["subtopic"] = ""
+    elif norm_track == "movies":
+        for it in items_to_save:
+            it["topic"] = "Movies"
+            it["subtopic"] = ""
 
     return {
         "status": "ready" if items_to_save else "no_unique_items",

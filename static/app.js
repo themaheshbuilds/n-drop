@@ -57,8 +57,8 @@ function getTodayISO() {
 }
 
 let entries = [];
-let activeTopic = "all";
-let activeSubtopic = "all";
+let activeTopic = sessionStorage.getItem("nd_active_topic") || "all";
+let activeSubtopic = sessionStorage.getItem("nd_active_subtopic") || "all";
 let activeMode = "form";
 let extraPastDays = 0;
 let searchQuery = "";
@@ -436,7 +436,7 @@ function createBatchRow() {
 
   const topicSelect = document.createElement("select");
   topicSelect.className = "input row-topic";
-  ["World", "Technology", "Business", "General"].forEach((t) => {
+  ["World", "Technology", "Business", "Movies", "General"].forEach((t) => {
     const opt = document.createElement("option");
     opt.value = t;
     opt.textContent = t;
@@ -623,10 +623,17 @@ if (addRowBtn) {
 }
 
 navItemEls.forEach((btn) => {
+  const isInitialActive = btn.dataset.topic === activeTopic;
+  btn.classList.toggle("active", isInitialActive);
+  btn.setAttribute("aria-selected", String(isInitialActive));
   btn.addEventListener("click", () => {
     activeTopic = btn.dataset.topic;
     activeSubtopic = "all";
     extraPastDays = 0;
+    try {
+      sessionStorage.setItem("nd_active_topic", activeTopic);
+      sessionStorage.setItem("nd_active_subtopic", activeSubtopic);
+    } catch {}
     navItemEls.forEach((b) => {
       const active = b === btn;
       b.classList.toggle("active", active);
@@ -642,10 +649,18 @@ navItemEls.forEach((btn) => {
   });
 });
 
+if (techSubbar) techSubbar.classList.toggle("hidden", activeTopic !== "Technology");
+
 subnavItemEls.forEach((btn) => {
+  const isInitialSub = btn.dataset.subtopic === activeSubtopic;
+  btn.classList.toggle("active", isInitialSub);
+  btn.setAttribute("aria-selected", String(isInitialSub));
   btn.addEventListener("click", () => {
     activeSubtopic = btn.dataset.subtopic;
     extraPastDays = 0;
+    try {
+      sessionStorage.setItem("nd_active_subtopic", activeSubtopic);
+    } catch {}
     subnavItemEls.forEach((b) => {
       const active = b === btn;
       b.classList.toggle("active", active);

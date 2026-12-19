@@ -174,7 +174,7 @@ def get_col(row, key: str, default=""):
     return default if val is None else val
 
 
-VALID_TOPICS = ("World", "Technology", "Business", "General")
+VALID_TOPICS = ("World", "Technology", "Business", "Movies", "General")
 TECH_SUBTOPICS = ("AI Tools", "Newly Released AI Tools", "Other News")
 SUBTOPIC_LOOKUP = {s.lower(): s for s in TECH_SUBTOPICS}
 TOPIC_LOOKUP = {t.lower(): t for t in VALID_TOPICS}
@@ -638,9 +638,26 @@ def _handle_cron_track(track: str):
         send_alert_email,
     )
 
-    norm_track = "other" if (track or "ai").strip().lower() == "other" else "ai"
-    track_label = "World & General" if norm_track == "other" else "AI & Tech"
-    key_label = "NVIDIA_NIM_API_KEY_OTHER" if norm_track == "other" else "NVIDIA_NIM_API_KEY"
+    raw_track = (track or "ai").strip().lower()
+    if raw_track == "other":
+        norm_track = "other"
+        track_label = "World & General"
+        key_label = "NVIDIA_NIM_API_KEY_OTHER"
+        default_batch_env = "OTHER_NEWS_BATCH_SIZE"
+        default_cap_env = "OTHER_DAILY_NEWS_CAP"
+    elif raw_track == "movies":
+        norm_track = "movies"
+        track_label = "Movies & Film"
+        key_label = "NVIDIA_NIM_API_KEY_MOVIES"
+        default_batch_env = "MOVIES_NEWS_BATCH_SIZE"
+        default_cap_env = "MOVIES_DAILY_NEWS_CAP"
+    else:
+        norm_track = "ai"
+        track_label = "AI & Tech"
+        key_label = "NVIDIA_NIM_API_KEY"
+        default_batch_env = "NEWS_BATCH_SIZE"
+        default_cap_env = "DAILY_NEWS_CAP"
+
     dry_run = (request.args.get("dry_run") or "").strip().lower() in ("1", "true", "yes")
 
     def notify_failure(reason: str, details: str) -> bool:
@@ -668,9 +685,6 @@ def _handle_cron_track(track: str):
         err_msg = f"{key_label} environment variable is not set."
         emailed = notify_failure("missing_api_key", err_msg)
         return jsonify({"error": err_msg, "alert_emailed": emailed}), 500
-
-    default_batch_env = "OTHER_NEWS_BATCH_SIZE" if norm_track == "other" else "NEWS_BATCH_SIZE"
-    default_cap_env = "OTHER_DAILY_NEWS_CAP" if norm_track == "other" else "DAILY_NEWS_CAP"
 
     batch_size = _clamp_query_int(
         request.args.get("batch") or get_setting(default_batch_env, BASE_DIR),
@@ -801,6 +815,11 @@ def cron_daily_news():
 @app.route("/api/cron/daily-news-other", methods=["GET", "POST"])
 def cron_daily_news_other():
     return _handle_cron_track("other")
+
+
+@app.route("/api/cron/daily-news-movies", methods=["GET", "POST"])
+def cron_daily_news_movies():
+    return _handle_cron_track("movies")
 
 
 @app.route("/api/cron/dedupe", methods=["GET", "POST"])

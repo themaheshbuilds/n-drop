@@ -29,9 +29,13 @@
     return curtain;
   }
 
-  function runCurtainOut(href, eyebrowText, titleText) {
+  function runCurtainOut(href, eyebrowText, titleText, useHistoryBack = false) {
     if (prefersReduced) {
-      window.location.href = href;
+      if (useHistoryBack) {
+        window.history.back();
+      } else {
+        window.location.href = href;
+      }
       return;
     }
     const curtain = ensureCurtain(eyebrowText, titleText);
@@ -44,7 +48,11 @@
       });
     });
     setTimeout(() => {
-      window.location.href = href;
+      if (useHistoryBack) {
+        window.history.back();
+      } else {
+        window.location.href = href;
+      }
     }, 520);
   }
 
@@ -74,6 +82,16 @@
     if (targetUrl.origin !== window.location.origin) return;
     if (targetUrl.pathname === window.location.pathname && targetUrl.search === window.location.search) return;
 
+    const isBackControl = link.classList.contains("detail-back-link") || link.classList.contains("rail-plus-btn");
+    let canGoBack = false;
+    if (isBackControl && window.history.length > 1 && document.referrer) {
+      try {
+        canGoBack = new URL(document.referrer).origin === window.location.origin;
+      } catch {
+        canGoBack = false;
+      }
+    }
+
     const meta = getRouteLabel(targetUrl.pathname);
     ev.preventDefault();
     try {
@@ -81,7 +99,16 @@
     } catch {
       // Ignore storage errors in private browsing modes.
     }
-    runCurtainOut(targetUrl.href, meta.eyebrow, meta.title);
+    runCurtainOut(targetUrl.href, meta.eyebrow, meta.title, canGoBack);
+  });
+
+  // Clear curtain if browser restores a cached page via history.back() (bfcache).
+  window.addEventListener("pageshow", (ev) => {
+    if (!ev.persisted) return;
+    const curtain = document.getElementById("ndCurtain");
+    if (curtain) {
+      curtain.classList.remove("is-active", "is-cover", "is-leaving");
+    }
   });
 
   // Reveal animation on arrival across all pages.
