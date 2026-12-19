@@ -999,16 +999,26 @@ def _handle_cron_track(track: str):
                 saved_count = len(rows)
 
         new_today_count = result["today_count"] + saved_count
-        final_status = "dry_run" if dry_run else ("added" if saved_count else result["status"])
-        emailed = False
-        email_transport = "skipped"
+        raw_status = result["status"]
+        is_idle_exhaustion = raw_status in ("no_unique_items", "no_new_candidates")
+        # Being caught up (already posted stories today, or Movies finding no fresh cinema news) is not a failure.
         should_alert = (
             not dry_run
-            and (
-                (final_status == "no_unique_items" and (daily_cap is None or new_today_count < daily_cap))
-                or (final_status == "no_new_candidates" and new_today_count == 0)
-            )
+            and is_idle_exhaustion
+            and new_today_count == 0
+            and norm_track != "movies"
         )
+        if dry_run:
+            final_status = "dry_run"
+        elif saved_count:
+            final_status = "added"
+        elif is_idle_exhaustion and not should_alert:
+            final_status = "up_to_date"
+        else:
+            final_status = raw_status
+
+        emailed = False
+        email_transport = "skipped"
         if should_alert:
             emailed, email_transport = notify_failure(
                 final_status,
