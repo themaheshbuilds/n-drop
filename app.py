@@ -176,7 +176,9 @@ def get_col(row, key: str, default=""):
 
 VALID_TOPICS = ("World", "Technology", "Business", "Movies", "General")
 TECH_SUBTOPICS = ("AI Tools", "Newly Released AI Tools", "Other News")
+MOVIES_SUBTOPICS = ("Newly Released Movies", "News & Updates")
 SUBTOPIC_LOOKUP = {s.lower(): s for s in TECH_SUBTOPICS}
+MOVIES_SUBTOPIC_LOOKUP = {s.lower(): s for s in MOVIES_SUBTOPICS}
 TOPIC_LOOKUP = {t.lower(): t for t in VALID_TOPICS}
 
 
@@ -186,14 +188,17 @@ def normalize_topic_and_subtopic(raw_topic: str, raw_subtopic: str) -> tuple[str
     t_lower = t.lower()
     s_lower = s.lower()
 
-    # Allow passing a Technology subtopic directly as "topic" in JSON
+    # Allow passing a Technology or Movies subtopic directly as "topic" in JSON
     if t_lower in SUBTOPIC_LOOKUP:
         return "Technology", SUBTOPIC_LOOKUP[t_lower]
+    if t_lower in MOVIES_SUBTOPIC_LOOKUP:
+        return "Movies", MOVIES_SUBTOPIC_LOOKUP[t_lower]
 
     topic = TOPIC_LOOKUP.get(t_lower, "General")
     if topic == "Technology":
-        subtopic = SUBTOPIC_LOOKUP.get(s_lower, "Other News")
-        return topic, subtopic
+        return topic, SUBTOPIC_LOOKUP.get(s_lower, "Other News")
+    if topic == "Movies":
+        return topic, MOVIES_SUBTOPIC_LOOKUP.get(s_lower, "News & Updates")
     return topic, ""
 
 
@@ -370,7 +375,7 @@ def entry_detail(entry_id: str):
     if raw_details:
         # Match IMPORTANT POINTS / KEY POINTS / HIGHLIGHTS anywhere (with optional markdown, colon, or blank lines).
         points_match = re.search(
-            r"(?:^|\n)\s*(?:\*{1,2}|#{1,4}\s*)?(?:IMPORTANT\s+POINTS|KEY\s+POINTS|HIGHLIGHTS)\s*(?:\*{1,2})?\s*[:\-]?\s*(?:\*{1,2})?\s*(?:\n+|\s+)(.+)$",
+            r"(?:^|\n|\s)(?:\*{1,2}|#{1,4}\s*)?(?:IMPORTANT\s+POINTS|KEY\s+POINTS|HIGHLIGHTS)\s*(?:\*{1,2})?\s*[:\-]?\s*(?:\*{1,2})?\s*(?:\n+|\s+)(.+)$",
             raw_details,
             flags=re.IGNORECASE | re.DOTALL,
         )
@@ -660,6 +665,12 @@ def _handle_cron_track(track: str):
         key_label = "NVIDIA_NIM_API_KEY_MOVIES"
         default_batch_env = "MOVIES_NEWS_BATCH_SIZE"
         default_cap_env = "MOVIES_DAILY_NEWS_CAP"
+    elif raw_track == "movies_releases":
+        norm_track = "movies_releases"
+        track_label = "New Movie Releases"
+        key_label = "NVIDIA_NIM_API_KEY_MOVIES"
+        default_batch_env = "MOVIES_RELEASES_BATCH_SIZE"
+        default_cap_env = "MOVIES_RELEASES_DAILY_CAP"
     else:
         norm_track = "ai"
         track_label = "AI & Tech"
@@ -695,9 +706,10 @@ def _handle_cron_track(track: str):
         emailed = notify_failure("missing_api_key", err_msg)
         return jsonify({"error": err_msg, "alert_emailed": emailed}), 500
 
+    default_batch_val = 4 if norm_track == "movies_releases" else (2 if norm_track == "movies" else 3)
     batch_size = _clamp_query_int(
         request.args.get("batch") or get_setting(default_batch_env, BASE_DIR),
-        default=2 if norm_track == "movies" else 3,
+        default=default_batch_val,
         minimum=1,
         maximum=10,
     )
@@ -829,6 +841,12 @@ def cron_daily_news_other():
 @app.route("/api/cron/daily-news-movies", methods=["GET", "POST"])
 def cron_daily_news_movies():
     return _handle_cron_track("movies")
+
+
+@app.route("/api/cron/daily-movies", methods=["GET", "POST"])
+@app.route("/api/corn/daily-movies", methods=["GET", "POST"])
+def cron_daily_movies():
+    return _handle_cron_track("movies_releases")
 
 
 @app.route("/api/cron/dedupe", methods=["GET", "POST"])

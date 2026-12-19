@@ -37,8 +37,10 @@ class RateLimitError(RuntimeError):
 
 VALID_TOPICS = ("World", "Technology", "Business", "Movies", "General")
 TECH_SUBTOPICS = ("AI Tools", "Newly Released AI Tools", "Other News")
+MOVIES_SUBTOPICS = ("Newly Released Movies", "News & Updates")
 TOPIC_LOOKUP = {t.lower(): t for t in VALID_TOPICS}
 SUBTOPIC_LOOKUP = {s.lower(): s for s in TECH_SUBTOPICS}
+MOVIES_SUBTOPIC_LOOKUP = {s.lower(): s for s in MOVIES_SUBTOPICS}
 
 # (hint_topic, hint_subtopic, feed_url, source_weight)
 RSS_FEEDS: list[tuple[str, str, str, int]] = [
@@ -120,17 +122,17 @@ Tone & writing rules:
 Output format rules (STRICT):
 Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
 {{
-  "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
+  "title": "Short, punchy English headline or movie name (max 82 chars, NO emojis, NO person's personal name)",
   "topic": "Movies",
-  "subtopic": "",
+  "subtopic": "Newly Released Movies" | "News & Updates" (use "Newly Released Movies" ONLY for movies/series newly released in theaters or OTT right now; use "News & Updates" for trailers, casting, reviews, or industry news),
   "priority": integer from 1 to 100 (90-100 = Telugu cinema / Tollywood major news; 78-89 = Hollywood / global major film news; 55-77 = Hindi / Bollywood or minor industry updates),
   "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Keep it brief and direct (avoid lengthy writeups). First: 1 short paragraph (2-3 crisp sentences) explaining the movie update in simple English (85-90%) with light Tenglish (10-15%). Last section MUST start with 'IMPORTANT POINTS:' followed by 2 to 3 short bullet points (each on a new line starting with '- ').",
+  "details": "Keep it brief and direct (avoid lengthy writeups). First: 1 short paragraph (2-3 crisp sentences) explaining the movie update in simple English (85-90%) with light Tenglish (10-15%). Last section MUST start with 'IMPORTANT POINTS:' followed by 2 to 3 short bullet points (each on a new line starting with '- '). For 'Newly Released Movies', start those bullets with '- Release Date: <date>', '- Languages: <languages>', and '- Platform: <Theaters / OTT name>'.",
   "link": "EXACT unmodified URL copied from the candidate's link field"
 }}
 
 Strict rules:
-- ALWAYS use topic "Movies" and subtopic "".
+- ALWAYS use topic "Movies" and subtopic "Newly Released Movies" or "News & Updates".
 - Sort the returned JSON array from highest priority to lowest priority.
 - Prefer breadth across distinct movies/stories (do not pick 2 articles covering the exact same film event).
 - Skip any item based only on X/Twitter, Instagram, or social-media rumours/fan posts.
@@ -140,6 +142,39 @@ Strict rules:
 - NEVER use Telugu Unicode script; Tenglish must use English letters only.
 - NEVER fabricate or modify URLs; copy candidate link verbatim.
 - NEVER mention Mahesh or any personal reader name inside any field.
+"""
+
+MOVIES_RELEASES_RSS_FEEDS: list[tuple[str, str, str, int]] = [
+    ("Movies", "Newly Released Movies", "https://www.bing.com/news/search?q=Telugu+movie+released+today+OR+OTT+release+this+week&format=rss", 24),
+    ("Movies", "Newly Released Movies", "https://www.bing.com/news/search?q=new+movies+released+this+week+Netflix+Prime+Video+theaters+India&format=rss", 20),
+    ("Movies", "Newly Released Movies", "https://www.bing.com/news/search?q=Hollywood+movies+released+this+week+theaters+streaming+-awaited+-upcoming&format=rss", 18),
+    ("Movies", "Newly Released Movies", "https://www.bing.com/news/search?q=Hindi+Bollywood+movie+released+this+week+theaters+OTT&format=rss", 14),
+    ("Movies", "Newly Released Movies", "https://news.google.com/rss/search?q=Telugu+movie+released+today+OR+OTT+release+this+week&hl=en-IN&gl=IN&ceid=IN:en", 20),
+    ("Movies", "Newly Released Movies", "https://news.google.com/rss/search?q=new+movies+released+this+week+theaters+OTT+India&hl=en-IN&gl=IN&ceid=IN:en", 16),
+]
+
+MOVIES_RELEASES_SYSTEM_PROMPT = """You are a sharp film tracker listing ONLY INDIVIDUAL NEWLY RELEASED MOVIES (theatrical releases and new OTT/streaming premieres).
+The candidates below include movie release roundups and articles. Extract up to {batch_size} INDIVIDUAL NEWLY RELEASED MOVIES (including smaller/OTT drops) — do NOT return roundup titles like "OTT Releases This Week" and do NOT include actor interviews, reviews-only commentary, or rumours.
+
+Reader focus: {interests}
+
+Output format rules (STRICT):
+Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
+{{
+  "title": "SINGLE Movie Name ONLY (e.g. 'Ray Gunn', 'ENE Repeat', 'O.M: Operation Mole' — NEVER copy a roundup article headline like 'OTT Releases This Week' or 'Weekend Watchlist', max 60 chars, NO emojis)",
+  "topic": "Movies",
+  "subtopic": "Newly Released Movies",
+  "priority": integer from 1 to 100 (90-100 = Telugu cinema release; 78-89 = Hollywood / global release; 55-77 = Hindi / Bollywood or indie release),
+  "description": "1 crisp sentence describing the movie premise or genre.",
+  "details": "1 short paragraph (2 crisp sentences) about the movie release, followed by \\n\\nIMPORTANT POINTS:\\n- Release Date: <explicit date or Today>\\n- Languages: <languages if stated, else Not specified>\\n- Platform: <Theaters / Netflix / Prime Video / ZEE5 / aha / etc.>",
+  "link": "EXACT unmodified URL copied from the source candidate's link field"
+}}
+
+Strict rules:
+- ALWAYS use topic "Movies" and subtopic "Newly Released Movies".
+- Title MUST be a specific movie/series name, NEVER a roundup headline or interview.
+- ONLY state release dates, languages, or platforms explicitly present in the candidate text (use "Not specified" if unknown).
+- NEVER use emojis, Telugu Unicode script, or fabricated URLs.
 """
 
 OTHER_INTERESTS = (
@@ -310,7 +345,7 @@ def resolve_nim_api_key_for_track(track: str = "ai", base_dir: Path | None = Non
     norm = (track or "ai").strip().lower()
     if norm == "other":
         return get_setting("NVIDIA_NIM_API_KEY_OTHER", base_dir)
-    if norm == "movies":
+    if norm in ("movies", "movies_releases"):
         return get_setting("NVIDIA_NIM_API_KEY_MOVIES", base_dir)
     return resolve_nim_api_key(base_dir)
 
@@ -410,9 +445,13 @@ def normalize_topic_subtopic(raw_topic: str, raw_subtopic: str) -> tuple[str, st
     s = (raw_subtopic or "").strip()
     if t.lower() in SUBTOPIC_LOOKUP:
         return "Technology", SUBTOPIC_LOOKUP[t.lower()]
+    if t.lower() in MOVIES_SUBTOPIC_LOOKUP:
+        return "Movies", MOVIES_SUBTOPIC_LOOKUP[t.lower()]
     topic = TOPIC_LOOKUP.get(t.lower(), "General")
     if topic == "Technology":
         return topic, SUBTOPIC_LOOKUP.get(s.lower(), "Other News")
+    if topic == "Movies":
+        return topic, MOVIES_SUBTOPIC_LOOKUP.get(s.lower(), "News & Updates")
     return topic, ""
 
 
@@ -498,6 +537,12 @@ def parse_feed(
                             break
         if not link:
             link = _child_text(node, "link", "id").strip()
+
+        # Unwrap Bing News RSS apiclick redirect to direct publisher URL when present.
+        if "bing.com/news/apiclick.aspx" in link.lower():
+            qs_url = urllib.parse.parse_qs(urllib.parse.urlsplit(link).query).get("url")
+            if qs_url and qs_url[0].startswith(("http://", "https://")):
+                link = qs_url[0].strip()
 
         if not link.startswith(("http://", "https://")):
             continue
@@ -639,16 +684,26 @@ def call_nvidia_nim(
     preferred_model = (model or os.environ.get("NVIDIA_NIM_MODEL") or DEFAULT_NIM_MODEL).strip()
     models_to_try = [preferred_model] + [m for m in FALLBACK_NIM_MODELS if m != preferred_model]
 
+    is_movie_releases = system_prompt is MOVIES_RELEASES_SYSTEM_PROMPT
     compact_candidates = [
-        {
-            "id": idx + 1,
-            "hint_topic": c["hint_topic"],
-            "hint_subtopic": c["hint_subtopic"],
-            "source_score": c.get("pre_score", c.get("source_weight", 10)),
-            "title": c["title"],
-            "summary": c["summary"],
-            "link": c["link"],
-        }
+        (
+            {
+                "id": idx + 1,
+                "release_roundup": c["title"],
+                "details": c["summary"],
+                "link": c["link"],
+            }
+            if is_movie_releases
+            else {
+                "id": idx + 1,
+                "hint_topic": c["hint_topic"],
+                "hint_subtopic": c["hint_subtopic"],
+                "source_score": c.get("pre_score", c.get("source_weight", 10)),
+                "title": c["title"],
+                "summary": c["summary"],
+                "link": c["link"],
+            }
+        )
         for idx, c in enumerate(candidates)
     ]
 
@@ -664,14 +719,23 @@ def call_nvidia_nim(
 
     prompt_template = system_prompt or SYSTEM_PROMPT
     system_msg = prompt_template.format(batch_size=batch_size, interests=interests)
-    user_msg = (
-        f"{covered_block}"
-        f"Pick up to {batch_size} highest-priority remaining stories from these candidates "
-        f"and rank them by priority (1-100). Write direct facts in crisp English (85-90%) with light "
-        f"Telangana/Andhra Tenglish (10-15%, English letters only). End every item's details with "
-        f"'IMPORTANT POINTS:' followed by 2-3 '- ' bullet points (NO 'STUDY SPARK'):\n"
-        f"{json.dumps(compact_candidates, ensure_ascii=False)}"
-    )
+    if is_movie_releases:
+        user_msg = (
+            f"{covered_block}"
+            f"Extract up to {batch_size} INDIVIDUAL movie/series names from the release_roundup and details fields below "
+            f"(for example 'Ray Gunn', 'ENE Repeat', 'O.M: Operation Mole', 'Megaverse', 'Aakasamlo Oka Tara', 'Rangbaaz 4'). "
+            f"Output ONE JSON object per individual movie. NEVER use the roundup headline as 'title':\n"
+            f"{json.dumps(compact_candidates, ensure_ascii=False)}"
+        )
+    else:
+        user_msg = (
+            f"{covered_block}"
+            f"Pick up to {batch_size} highest-priority remaining stories from these candidates "
+            f"and rank them by priority (1-100). Write direct facts in crisp English (85-90%) with light "
+            f"Telangana/Andhra Tenglish (10-15%, English letters only). End every item's details with "
+            f"'IMPORTANT POINTS:' followed by 2-3 '- ' bullet points (NO 'STUDY SPARK'):\n"
+            f"{json.dumps(compact_candidates, ensure_ascii=False)}"
+        )
 
     last_error: Exception | None = None
     saw_rate_limit = False
@@ -702,8 +766,9 @@ def call_nvidia_nim(
             },
             method="POST",
         )
+        req_timeout = 15 if idx_model == 0 else 12
         try:
-            with urllib.request.urlopen(req, timeout=11) as resp:
+            with urllib.request.urlopen(req, timeout=req_timeout) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             err_body = err.read().decode("utf-8", errors="replace")
@@ -760,6 +825,7 @@ def normalize_curated_entries(
     existing_entries: list[dict],
     target_date: str,
     now_ms: int | None = None,
+    allow_shared_source_url: bool = False,
 ) -> list[dict]:
     """Validate curated entries, enforce exact candidate URLs, dedupe, and sort by priority."""
     ts_base = now_ms if now_ms is not None else int(time.time() * 1000)
@@ -783,12 +849,24 @@ def normalize_curated_entries(
         matched_candidate = by_norm_link.get(normalize_url(raw_link)) or by_norm_title.get(
             normalize_title_key(raw_title)
         )
+        if not matched_candidate and allow_shared_source_url and raw_link:
+            norm_raw = normalize_url(raw_link)
+            matched_candidate = next(
+                (c for c in candidates if norm_raw in normalize_url(c["link"]) or normalize_url(c["link"]) in norm_raw),
+                None,
+            )
         if not matched_candidate:
             # Reject invented URLs that were not in the fetched candidate pool.
             continue
 
         final_link = matched_candidate["link"]
         final_title = (raw_title or matched_candidate["title"])[:96].strip()
+        if allow_shared_source_url and re.search(
+            r"\b(?:ott\s+releases|movie\s+releases|this\s+week|weekend\s+watchlist|movies\s+releasing|movies\s+to\s+watch|releases\s+to\s+stream|fresh\s+releases)\b",
+            final_title,
+            flags=re.IGNORECASE,
+        ):
+            continue
         norm_link = normalize_url(final_link)
         norm_title = normalize_title_key(final_title)
         cand_norm_title = normalize_title_key(matched_candidate["title"])
@@ -797,21 +875,26 @@ def normalize_curated_entries(
 
         if (
             not final_title
-            or norm_link in existing_links
             or norm_title in existing_titles
-            or cand_norm_title in existing_titles
             or _is_near_duplicate(final_tokens, existing_token_sets)
-            or _is_near_duplicate(cand_tokens, existing_token_sets)
+            or (
+                not allow_shared_source_url
+                and (
+                    norm_link in existing_links
+                    or cand_norm_title in existing_titles
+                    or _is_near_duplicate(cand_tokens, existing_token_sets)
+                )
+            )
         ):
             continue
 
         existing_links.add(norm_link)
         existing_titles.add(norm_title)
-        if cand_norm_title:
+        if not allow_shared_source_url and cand_norm_title:
             existing_titles.add(cand_norm_title)
         if final_tokens:
             existing_token_sets.append(final_tokens)
-        if cand_tokens and cand_tokens != final_tokens:
+        if not allow_shared_source_url and cand_tokens and cand_tokens != final_tokens:
             existing_token_sets.append(cand_tokens)
 
         topic, subtopic = normalize_topic_subtopic(
@@ -948,10 +1031,27 @@ def _fetch_article_meta_summary(url: str, timeout: float = 1.8) -> str:
             ctype = (resp.headers.get("Content-Type") or "").lower()
             if "html" not in ctype and ctype:
                 return ""
-            snippet = resp.read(24576).decode("utf-8", errors="replace")
+            snippet = resp.read(196608).decode("utf-8", errors="replace")
     except Exception:
         return ""
 
+    # Strip header/nav/footer/aside noise so only real article body paragraphs remain.
+    clean_html = re.sub(
+        r"<(?:script|style|noscript|header|nav|footer|aside)[^>]*>[\s\S]*?</(?:script|style|noscript|header|nav|footer|aside)>",
+        " ",
+        snippet,
+        flags=re.IGNORECASE,
+    )
+    blocks = re.findall(r"<(?:p|h2|h3)[^>]*>([\s\S]*?)</(?:p|h2|h3)>", clean_html, flags=re.IGNORECASE)
+    para_texts = []
+    for blk in blocks:
+        cleaned = sanitize_text(strip_html(blk))
+        if len(cleaned) >= 55:
+            para_texts.append(cleaned)
+        if sum(len(x) for x in para_texts) >= 1100:
+            break
+    if para_texts:
+        return " ".join(para_texts)[:1200]
     for pat in (
         r'<meta[^>]+(?:property|name)=["\'](?:og:description|twitter:description|description)["\'][^>]+content=["\']([^"\']+)["\']',
         r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:description|twitter:description|description)["\']',
@@ -992,9 +1092,9 @@ def run_curation_batch(
     endpoint: str | None = None,
     track: str = "ai",
 ) -> dict:
-    """Execute one incremental batch curation cycle for N DROP ('ai', 'other', or 'movies' track)."""
+    """Execute one incremental batch curation cycle for N DROP ('ai', 'other', 'movies', or 'movies_releases' track)."""
     raw_track = (track or "ai").strip().lower()
-    norm_track = raw_track if raw_track in ("other", "movies") else "ai"
+    norm_track = raw_track if raw_track in ("other", "movies", "movies_releases") else "ai"
     day_iso = target_date or ist_today_iso()
 
     if norm_track == "other":
@@ -1011,6 +1111,17 @@ def run_curation_batch(
         feed_list = MOVIES_RSS_FEEDS
         track_interests = (interests or os.environ.get("MOVIES_INTERESTS") or MOVIES_INTERESTS).strip()
         track_prompt = MOVIES_SYSTEM_PROMPT
+    elif norm_track == "movies_releases":
+        today_count = sum(
+            1
+            for e in existing_entries
+            if e.get("date") == day_iso
+            and e.get("topic") == "Movies"
+            and e.get("subtopic") == "Newly Released Movies"
+        )
+        feed_list = MOVIES_RELEASES_RSS_FEEDS
+        track_interests = (interests or os.environ.get("MOVIES_INTERESTS") or MOVIES_INTERESTS).strip()
+        track_prompt = MOVIES_RELEASES_SYSTEM_PROMPT
     else:
         today_count = sum(
             1 for e in existing_entries if e.get("date") == day_iso and e.get("topic") == "Technology"
@@ -1052,8 +1163,10 @@ def run_curation_batch(
             "feed_errors": feed_errors,
         }
 
-    if norm_track == "movies":
-        _enrich_top_candidates(candidates, max_items=8)
+    if norm_track == "movies_releases":
+        _enrich_top_candidates(candidates, max_items=4)
+    elif norm_track == "movies":
+        _enrich_top_candidates(candidates, max_items=6)
 
     already_today = [
         str(e.get("title") or "").strip()
@@ -1075,6 +1188,7 @@ def run_curation_batch(
         candidates=candidates,
         existing_entries=existing_entries,
         target_date=day_iso,
+        allow_shared_source_url=(norm_track == "movies_releases"),
     )[:effective_batch]
     if norm_track == "other":
         for it in items_to_save:
@@ -1084,7 +1198,12 @@ def run_curation_batch(
     elif norm_track == "movies":
         for it in items_to_save:
             it["topic"] = "Movies"
-            it["subtopic"] = ""
+            if it.get("subtopic") not in MOVIES_SUBTOPICS:
+                it["subtopic"] = "News & Updates"
+    elif norm_track == "movies_releases":
+        for it in items_to_save:
+            it["topic"] = "Movies"
+            it["subtopic"] = "Newly Released Movies"
 
     return {
         "status": "ready" if items_to_save else "no_unique_items",
