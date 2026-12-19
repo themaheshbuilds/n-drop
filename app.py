@@ -363,27 +363,24 @@ def entry_detail(entry_id: str):
         formatted_created = ""
 
     raw_details = (entry.get("details") or "").strip()
-    if raw_details:
-        blocks = [p.strip() for p in (raw_details.split("\n\n") if "\n\n" in raw_details else raw_details.splitlines()) if p.strip()]
-    else:
-        blocks = []
-
     detail_paragraphs = []
     important_points = []
     study_spark = ""
-    for block in blocks:
-        upper = block.upper()
-        matched_points_prefix = next(
-            (pfx for pfx in ("IMPORTANT POINTS:", "KEY POINTS:", "HIGHLIGHTS:") if upper.startswith(pfx)),
-            None,
+
+    if raw_details:
+        # Match IMPORTANT POINTS / KEY POINTS / HIGHLIGHTS anywhere (with optional markdown, colon, or blank lines).
+        points_match = re.search(
+            r"(?:^|\n)\s*(?:\*{1,2}|#{1,4}\s*)?(?:IMPORTANT\s+POINTS|KEY\s+POINTS|HIGHLIGHTS)\s*(?:\*{1,2})?\s*[:\-]?\s*(?:\*{1,2})?\s*(?:\n+|\s+)(.+)$",
+            raw_details,
+            flags=re.IGNORECASE | re.DOTALL,
         )
-        matched_spark_prefix = next(
-            (pfx for pfx in ("STUDY SPARK:", "WHY STUDY THIS:", "LEARN TODAY:") if upper.startswith(pfx)),
-            None,
-        )
-        if matched_points_prefix:
-            body = block[len(matched_points_prefix):].strip()
-            for raw_line in body.splitlines():
+        story_body = raw_details
+        if points_match:
+            story_body = raw_details[: points_match.start()].strip()
+            points_raw = points_match.group(1).strip()
+            # If inline "- p1 - p2" was returned on one line, split cleanly on " - " as well.
+            candidate_lines = points_raw.splitlines() if "\n" in points_raw else re.split(r"\s+[-•]\s+", points_raw)
+            for raw_line in candidate_lines:
                 cleaned = re.sub(
                     r"^(?:[-*•]\s*|\d+[.)]\s*|point\s*\d+\s*[:.)\-]\s*)",
                     "",
@@ -392,10 +389,22 @@ def entry_detail(entry_id: str):
                 ).strip()
                 if cleaned:
                     important_points.append(cleaned)
-        elif matched_spark_prefix:
-            study_spark = block[len(matched_spark_prefix):].strip()
-        else:
-            detail_paragraphs.append(block)
+
+        blocks = [
+            p.strip()
+            for p in (story_body.split("\n\n") if "\n\n" in story_body else story_body.splitlines())
+            if p.strip()
+        ]
+        for block in blocks:
+            upper = block.upper()
+            matched_spark_prefix = next(
+                (pfx for pfx in ("STUDY SPARK:", "WHY STUDY THIS:", "LEARN TODAY:") if upper.startswith(pfx)),
+                None,
+            )
+            if matched_spark_prefix:
+                study_spark = block[len(matched_spark_prefix):].strip()
+            else:
+                detail_paragraphs.append(block)
 
     return render_template(
         "detail.html",
