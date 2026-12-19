@@ -295,7 +295,10 @@ def get_col(row, key: str, default=""):
     if isinstance(row, dict):
         val = row.get(key)
         return default if val is None else val
-    val = row[key]
+    try:
+        val = row[key]
+    except IndexError:
+        return default
     return default if val is None else val
 
 
@@ -369,31 +372,35 @@ def row_to_entry(r) -> dict:
     }
 
 
-def fetch_supabase_entries():
+def fetch_supabase_entries(light_columns: bool = False):
+    cols = "id,title,topic,subtopic,priority,link,date,created_at" if light_columns else "*"
     try:
         return supabase_request(
             "GET",
-            "entries?select=*&order=date.desc,priority.desc,created_at.desc",
+            f"entries?select={cols}&order=date.desc,priority.desc,created_at.desc",
         )
     except SupabaseError as exc:
         if exc.status_code == 400 and "priority" in str(exc).lower():
-            return supabase_request("GET", "entries?select=*&order=date.desc,created_at.desc")
+            fallback_cols = "id,title,topic,subtopic,link,date,created_at" if light_columns else "*"
+            return supabase_request(
+                "GET", f"entries?select={fallback_cols}&order=date.desc,created_at.desc"
+            )
         raise
 
 
-def fetch_entries_and_schedule(include_schedule: bool = True):
+def fetch_entries_and_schedule(include_schedule: bool = True, light_columns: bool = False):
     today = today_iso()
     if use_supabase():
         if include_schedule:
             with ThreadPoolExecutor(max_workers=2) as pool:
-                fut_entries = pool.submit(fetch_supabase_entries)
+                fut_entries = pool.submit(fetch_supabase_entries, light_columns)
                 fut_sched = pool.submit(
                     supabase_request, "GET", f"schedule?date=eq.{urllib.parse.quote(today)}&select=*"
                 )
                 rows = fut_entries.result()
                 sched_rows = fut_sched.result()
         else:
-            rows = fetch_supabase_entries()
+            rows = fetch_supabase_entries(light_columns)
             sched_rows = []
         entries = [row_to_entry(r) for r in rows]
         entries.sort(
@@ -894,9 +901,12 @@ def _handle_cron_track(track: str):
         return jsonify({"error": "Unauthorized"}), 401
 
     from news_curator import (
+        DEFAULT_NIM_MODEL,
         RateLimitError,
+        TRACK_NIM_MODELS,
+        _redact_secrets,
+        build_cron_email_content,
         get_setting,
-        ist_today_iso,
         resolve_nim_api_key_for_track,
         run_curation_batch,
         send_alert_email,
@@ -924,31 +934,32 @@ def _handle_cron_track(track: str):
 
     dry_run = (request.args.get("dry_run") or "").strip().lower() in ("1", "true", "yes")
 
-    def notify_failure(reason: str, details: str) -> bool:
+    def notify_failure(reason: str, details: str, model_used: str | None = None) -> tuple[bool, str]:
         if dry_run:
-            return False
-        now_ist = ist_today_iso()
+            return False, "dry_run"
+        subject, text_body, html_body = build_cron_email_content(
+            is_success=False,
+            track_label=track_label,
+            norm_track=norm_track,
+            model=model_used,
+            reason=reason,
+            details=details,
+        )
         ok, transport = send_alert_email(
-            subject=f"[N DROP ALERT] {track_label} hourly job failed ({reason})",
-            body=(
-                f"N DROP scheduled news job did not complete.\n\n"
-                f"Track: {track_label} ({norm_track})\n"
-                f"Date (IST): {now_ist}\n"
-                f"Reason: {reason}\n"
-                f"Details: {details}\n\n"
-                f"Check: https://n-drop.vercel.app"
-            ),
+            subject=subject,
+            body=text_body,
             base_dir=BASE_DIR,
+            html_body=html_body,
         )
         if not ok:
             print(f"Alert email failed ({transport})", flush=True)
-        return ok
+        return ok, transport
 
     nim_api_key = resolve_nim_api_key_for_track(norm_track, BASE_DIR)
     if not nim_api_key:
         err_msg = f"{key_label} environment variable is not set."
-        emailed = notify_failure("missing_api_key", err_msg)
-        return jsonify({"error": err_msg, "alert_emailed": emailed}), 500
+        emailed, email_status = notify_failure("missing_api_key", err_msg)
+        return jsonify({"error": err_msg, "reason": "missing_api_key", "alert_emailed": emailed, "email_transport": email_status}), 500
 
     default_batch_val = 2 if norm_track == "movies" else 3
     batch_size = _clamp_query_int(
@@ -961,10 +972,14 @@ def _handle_cron_track(track: str):
     daily_cap = _clamp_query_int(raw_cap, default=0, minimum=0, maximum=500) if raw_cap else None
     if daily_cap is not None and daily_cap <= 0:
         daily_cap = None
-    model = (request.args.get("model") or get_setting("NVIDIA_NIM_MODEL", BASE_DIR) or "").strip() or None
+    model = (
+        request.args.get("model")
+        or get_setting("NVIDIA_NIM_MODEL", BASE_DIR)
+        or TRACK_NIM_MODELS.get(norm_track, DEFAULT_NIM_MODEL)
+    ).strip()
 
     try:
-        existing_entries, _ = fetch_entries_and_schedule()
+        existing_entries, _ = fetch_entries_and_schedule(include_schedule=False, light_columns=True)
         result = run_curation_batch(
             existing_entries=existing_entries,
             api_key=nim_api_key,
@@ -986,6 +1001,7 @@ def _handle_cron_track(track: str):
         new_today_count = result["today_count"] + saved_count
         final_status = "dry_run" if dry_run else ("added" if saved_count else result["status"])
         emailed = False
+        email_transport = "skipped"
         should_alert = (
             not dry_run
             and (
@@ -994,30 +1010,31 @@ def _handle_cron_track(track: str):
             )
         )
         if should_alert:
-            emailed = notify_failure(
+            emailed, email_transport = notify_failure(
                 final_status,
                 f"today_count={new_today_count}/{daily_cap or 'unlimited'}, candidates={result.get('candidate_count', 0)}",
+                model_used=model,
             )
         elif not dry_run and saved_count > 0:
-            lines = [
-                f"- [{it['priority']}] {it['topic']}: {it['title']}\n  https://n-drop.vercel.app/entry/{it['id']}"
-                for it in items
-            ]
+            subject, text_body, html_body = build_cron_email_content(
+                is_success=True,
+                track_label=track_label,
+                norm_track=norm_track,
+                model=result.get("model"),
+                added=saved_count,
+                today_count=new_today_count,
+                items=items,
+            )
             ok, transport = send_alert_email(
-                subject=f"[N DROP] {track_label} added {saved_count} {'story' if saved_count == 1 else 'stories'} ({result['date']})",
-                body=(
-                    f"N DROP hourly job succeeded.\n\n"
-                    f"Track: {track_label} ({norm_track})\n"
-                    f"Model: {result.get('model')}\n"
-                    f"Added: {saved_count} (Today total for track: {new_today_count})\n\n"
-                    + "\n".join(lines)
-                    + "\n\nView feed: https://n-drop.vercel.app"
-                ),
+                subject=subject,
+                body=text_body,
                 base_dir=BASE_DIR,
+                html_body=html_body,
             )
             if not ok:
                 print(f"Success email failed ({transport})", flush=True)
             emailed = ok
+            email_transport = transport
 
         return jsonify(
             {
@@ -1033,6 +1050,7 @@ def _handle_cron_track(track: str):
                 "feed_errors_count": len(result.get("feed_errors") or []),
                 "emailed": emailed,
                 "alert_emailed": emailed,
+                "email_transport": email_transport,
                 "items": [
                     {
                         "id": it["id"],
@@ -1048,15 +1066,17 @@ def _handle_cron_track(track: str):
         )
     except RateLimitError as exc:
         retry_after = exc.retry_after or 300
-        emailed = notify_failure("rate_limited", str(exc))
+        emailed, email_transport = notify_failure("rate_limited", str(exc), model_used=model)
         resp = jsonify(
             {
                 "status": "rate_limited",
+                "reason": "rate_limited",
                 "track": norm_track,
                 "error": "Upstream AI provider rate limited. Retry later.",
                 "retry_after": retry_after,
                 "added": 0,
                 "alert_emailed": emailed,
+                "email_transport": email_transport,
             }
         )
         resp.status_code = 429
@@ -1064,12 +1084,44 @@ def _handle_cron_track(track: str):
         return resp
     except SupabaseError as exc:
         print(f"Cron Supabase failed ({norm_track}): {exc}", flush=True)
-        emailed = notify_failure("supabase_error", str(exc))
-        return jsonify({"error": "Database request failed.", "alert_emailed": emailed}), 502
+        emailed, email_transport = notify_failure("supabase_error", str(exc), model_used=model)
+        return jsonify(
+            {
+                "error": "Database request failed.",
+                "reason": "supabase_error",
+                "track": norm_track,
+                "alert_emailed": emailed,
+                "email_transport": email_transport,
+            }
+        ), 502
     except Exception as exc:
-        print(f"GET /api/cron/daily-news ({norm_track}) failed: {exc}", flush=True)
-        emailed = notify_failure("unexpected_error", str(exc))
-        return jsonify({"error": "Cron execution failed.", "alert_emailed": emailed}), 502
+        err_str = f"{type(exc).__name__}: {exc}"
+        err_lower = err_str.lower()
+        if "timed out" in err_lower or "timeout" in err_lower:
+            reason = "nim_timeout"
+        elif "invalid json" in err_lower or "json array" in err_lower:
+            reason = "nim_invalid_json"
+        elif "http 401" in err_lower or "http 403" in err_lower or "unauthorized" in err_lower:
+            reason = "nim_auth_error"
+        elif "http 404" in err_lower or "http 410" in err_lower:
+            reason = "nim_model_error"
+        elif "http 500" in err_lower or "http 502" in err_lower or "http 503" in err_lower:
+            reason = "nim_upstream_error"
+        else:
+            reason = "unexpected_error"
+        safe_err = _redact_secrets(err_str)
+        print(f"GET /api/cron/daily-news ({norm_track}) failed ({reason}): {safe_err}", flush=True)
+        emailed, email_transport = notify_failure(reason, safe_err, model_used=model)
+        return jsonify(
+            {
+                "error": f"Cron execution failed ({reason}).",
+                "reason": reason,
+                "detail": safe_err[:240],
+                "track": norm_track,
+                "alert_emailed": emailed,
+                "email_transport": email_transport,
+            }
+        ), 502
 
 
 @app.route("/api/cron/daily-news", methods=["GET", "POST"])

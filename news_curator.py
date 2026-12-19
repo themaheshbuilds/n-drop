@@ -22,10 +22,12 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 NVIDIA_NIM_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
 DEFAULT_NIM_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
-FALLBACK_NIM_MODELS = (
-    "nvidia/nemotron-3.5-lightning-30b-a3b",
-    "poolside/laguna-xs-2.1",
-)
+TRACK_NIM_MODELS = {
+    "ai": DEFAULT_NIM_MODEL,
+    "movies": DEFAULT_NIM_MODEL,
+    "other": DEFAULT_NIM_MODEL,
+}
+FALLBACK_NIM_MODELS = (DEFAULT_NIM_MODEL,)
 
 
 class RateLimitError(RuntimeError):
@@ -125,7 +127,7 @@ Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences
   "subtopic": "",
   "priority": integer from 1 to 100 (90-100 = Telugu cinema / Tollywood major news; 78-89 = Hollywood / global major film news; 55-77 = Hindi / Bollywood or minor industry updates),
   "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Keep it brief and direct (avoid lengthy writeups). First: 1 short paragraph (2-3 crisp sentences) explaining the movie update in simple English (85-90%) with light Tenglish (10-15%). Last section MUST start with 'IMPORTANT POINTS:' followed by 2 to 3 short bullet points (each on a new line starting with '- ').",
+  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (NEVER start a second line/element outside quotes for IMPORTANT POINTS). Part 1: 1 short paragraph (2-3 crisp sentences) explaining the movie update in simple English (85-90%) with light Tenglish (10-15%). Part 2: 'IMPORTANT POINTS:' followed by 2 to 3 short bullet points (each on a new line starting with '- ').",
   "link": "EXACT unmodified URL copied from the candidate's link field"
 }}
 
@@ -167,7 +169,7 @@ Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences
   "subtopic": "",
   "priority": integer from 1 to 100 (90-100 = biggest India/world/economy headline of the day; 75-89 = major policy/business/science story; 55-74 = solid general awareness story),
   "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Clear multi-part text separated by \\n\\n. First: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Last section MUST start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story.",
+  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (never split IMPORTANT POINTS out of the details string). Part 1: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Part 2: start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story.",
   "link": "EXACT unmodified URL copied from the candidate's link field"
 }}
 
@@ -208,7 +210,7 @@ Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences
   "subtopic": "AI Tools" | "Newly Released AI Tools" | "Other News" (REQUIRED when topic is "Technology"; "" otherwise),
   "priority": integer from 1 to 100 (90-100 = biggest breaking AI model/tool/India milestone of the day; 75-89 = strong dev/open-weight/research release; 55-74 = useful engineering/startup/world story),
   "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Clear multi-part text separated by \\n\\n. First: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Last section MUST start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story. Do NOT include any STUDY SPARK section.",
+  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (never split IMPORTANT POINTS out of the details string). Part 1: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Part 2: start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story. Do NOT include any STUDY SPARK section.",
   "link": "EXACT unmodified URL copied from the candidate's link field"
 }}
 
@@ -451,7 +453,7 @@ def _parse_pub_timestamp(raw_date: str) -> float:
         return 0.0
 
 
-def fetch_url(url: str, timeout: int = 4) -> bytes:
+def fetch_url(url: str, timeout: float = 3.0) -> bytes:
     req = urllib.request.Request(
         url,
         headers={
@@ -509,7 +511,7 @@ def parse_feed(
             continue
 
         summary_raw = _child_text(node, "description", "summary", "content", "encoded")
-        summary = sanitize_text(strip_html(summary_raw))[:220]
+        summary = sanitize_text(strip_html(summary_raw))[:150]
         pub_raw = _child_text(node, "pubDate", "published", "updated", "date")
         pub_ts = _parse_pub_timestamp(pub_raw)
 
@@ -534,7 +536,7 @@ def collect_candidates(
     existing_entries: list[dict],
     feeds: list[tuple[str, str, str, int]] | None = None,
     per_feed_limit: int = 2,
-    max_candidates: int = 22,
+    max_candidates: int = 12,
 ) -> tuple[list[dict], list[dict]]:
     """Fetch feeds in parallel, deduplicate against existing entries, and pre-rank candidates."""
     feed_list = feeds or RSS_FEEDS
@@ -554,7 +556,7 @@ def collect_candidates(
     fetched_batches: list[list[dict]] = []
     errors: list[dict] = []
 
-    with ThreadPoolExecutor(max_workers=20) as pool:
+    with ThreadPoolExecutor(max_workers=24) as pool:
         future_map = {
             pool.submit(parse_feed, t, sub, url, weight, per_feed_limit): url
             for t, sub, url, weight in feed_list
@@ -609,6 +611,16 @@ def collect_candidates(
     return deduped, errors
 
 
+def _repair_orphan_details_points(cleaned_json: str) -> str:
+    """Merge an orphan 'IMPORTANT POINTS:...' string split out of 'details' by an LLM back into 'details'."""
+    return re.sub(
+        r'("details"\s*:\s*"(?:[^"\\]|\\.)*")\s*,\s*"((?:IMPORTANT|KEY)\s+POINTS:[^"\\]*(?:\\.[^"\\]*)*)"(?=\s*,)',
+        lambda m: f'{m.group(1)[:-1]}\\n\\n{m.group(2)}"',
+        cleaned_json,
+        flags=re.IGNORECASE,
+    )
+
+
 def _strip_model_wrappers(raw_text: str) -> str:
     cleaned = re.sub(r"<think>[\s\S]*?</think>", "", raw_text or "", flags=re.IGNORECASE).strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
@@ -642,8 +654,9 @@ def call_nvidia_nim(
         or NVIDIA_NIM_ENDPOINT
     ).strip()
 
-    preferred_model = (model or os.environ.get("NVIDIA_NIM_MODEL") or DEFAULT_NIM_MODEL).strip()
+    preferred_model = (model or get_setting("NVIDIA_NIM_MODEL") or DEFAULT_NIM_MODEL).strip()
     models_to_try = [preferred_model] + [m for m in FALLBACK_NIM_MODELS if m != preferred_model]
+    attempts = models_to_try if len(models_to_try) > 1 else [preferred_model, preferred_model]
 
     compact_candidates = [
         {
@@ -660,7 +673,7 @@ def call_nvidia_nim(
 
     covered_block = ""
     if already_covered_titles:
-        trimmed = [t.strip() for t in already_covered_titles if t and t.strip()][:80]
+        trimmed = [t.strip() for t in already_covered_titles if t and t.strip()][:40]
         if trimmed:
             covered_block = (
                 "Already published today (SKIP any candidate covering these same events, even from a different site):\n"
@@ -675,7 +688,8 @@ def call_nvidia_nim(
         f"Pick up to {batch_size} highest-priority remaining stories from these candidates "
         f"and rank them by priority (1-100). Write direct facts in crisp English (85-90%) with light "
         f"Telangana/Andhra Tenglish (10-15%, English letters only). End every item's details with "
-        f"'IMPORTANT POINTS:' followed by 2-3 '- ' bullet points (NO 'STUDY SPARK'):\n"
+        f"'IMPORTANT POINTS:' followed by 2-3 '- ' bullet points (NO 'STUDY SPARK'). "
+        f"Use single quotes inside text strings; never put unescaped double quotes inside JSON values:\n"
         f"{json.dumps(compact_candidates, ensure_ascii=False)}"
     )
 
@@ -683,17 +697,24 @@ def call_nvidia_nim(
     saw_rate_limit = False
     max_retry_after: int | None = None
     total_slept = 0.0
+    call_started = time.monotonic()
 
-    for idx_model, candidate_model in enumerate(models_to_try):
+    for idx_model, candidate_model in enumerate(attempts):
+        elapsed_total = time.monotonic() - call_started
+        if idx_model > 0 and elapsed_total >= 12.0:
+            break
+        remaining_budget = max(8.0, 24.0 - elapsed_total)
+        req_timeout = int(min(22.0, remaining_budget)) if idx_model == 0 else int(min(13.0, remaining_budget))
+
         payload = {
             "model": candidate_model,
             "messages": [
                 {"role": "system", "content": system_msg},
                 {"role": "user", "content": user_msg},
             ],
-            "temperature": 0.45,
+            "temperature": 0.25 if idx_model == 0 else 0.1,
             "top_p": 0.9,
-            "max_tokens": min(2600, max(1200, batch_size * 480)),
+            "max_tokens": min(1800, max(700, batch_size * 340)),
             "stream": False,
         }
         if any(tag in candidate_model.lower() for tag in ("qwen", "nemotron", "glm", "minimax")):
@@ -708,7 +729,6 @@ def call_nvidia_nim(
             },
             method="POST",
         )
-        req_timeout = 15 if idx_model == 0 else 12
         try:
             with urllib.request.urlopen(req, timeout=req_timeout) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))
@@ -723,7 +743,7 @@ def call_nvidia_nim(
                 except (TypeError, ValueError):
                     retry_sec = 2
                 max_retry_after = max(max_retry_after or 0, retry_sec)
-                if idx_model + 1 < len(models_to_try) and total_slept < 3.0:
+                if idx_model + 1 < len(attempts) and total_slept < 3.0:
                     pause = min(float(retry_sec), 1.5, 3.0 - total_slept)
                     if pause > 0:
                         time.sleep(pause)
@@ -741,10 +761,28 @@ def call_nvidia_nim(
             .get("message", {})
             .get("content", "")
         )
-        cleaned = _strip_model_wrappers(content)
+        cleaned = _repair_orphan_details_points(_strip_model_wrappers(content))
+        parsed = None
         try:
             parsed = json.loads(cleaned)
         except json.JSONDecodeError as exc:
+            # Salvage valid JSON objects when an item string hits a trailing cut or inner quote.
+            salvaged: list[dict] = []
+            decoder = json.JSONDecoder()
+            pos = 0
+            while pos < len(cleaned):
+                brace = cleaned.find("{", pos)
+                if brace == -1:
+                    break
+                try:
+                    obj, end_idx = decoder.raw_decode(cleaned, brace)
+                    if isinstance(obj, dict) and (obj.get("title") or obj.get("link")):
+                        salvaged.append(obj)
+                    pos = end_idx
+                except json.JSONDecodeError:
+                    pos = brace + 1
+            if salvaged:
+                return salvaged, candidate_model
             last_error = ValueError(f"NVIDIA NIM model {candidate_model} returned invalid JSON: {exc}")
             continue
         if isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
@@ -758,7 +796,7 @@ def call_nvidia_nim(
             str(last_error or "NVIDIA NIM rate limit reached (HTTP 429)."),
             retry_after=max_retry_after or 300,
         )
-    raise last_error or RuntimeError("NVIDIA NIM request failed across all fallback models.")
+    raise last_error or RuntimeError(f"NVIDIA NIM request failed for {preferred_model}.")
 
 
 def normalize_curated_entries(
@@ -904,12 +942,149 @@ def find_duplicate_entries(entries: list[dict]) -> list[dict]:
     return dupes
 
 
+def _redact_secrets(text: str) -> str:
+    cleaned = text or ""
+    cleaned = re.sub(r"nvapi-[A-Za-z0-9_-]{8,}", "nvapi-[REDACTED]", cleaned)
+    cleaned = re.sub(r"sb_secret_[A-Za-z0-9_-]{8,}", "sb_secret_[REDACTED]", cleaned)
+    cleaned = re.sub(r"\bre_[A-Za-z0-9_-]{8,}", "re_[REDACTED]", cleaned)
+    cleaned = re.sub(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "[JWT_REDACTED]", cleaned)
+    cleaned = re.sub(r"(Bearer\s+)[A-Za-z0-9._-]+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
+def format_ist_now(now: datetime | None = None) -> str:
+    current = (now or datetime.now(IST)).astimezone(IST)
+    return current.strftime("%b %d, %Y · %I:%M %p IST")
+
+
+def build_cron_email_content(
+    *,
+    is_success: bool,
+    track_label: str,
+    norm_track: str,
+    model: str | None = None,
+    added: int = 0,
+    today_count: int = 0,
+    items: list[dict] | None = None,
+    reason: str = "",
+    details: str = "",
+) -> tuple[str, str, str]:
+    """Return (subject, plain_text_body, html_body) with Monument styling and escaped values."""
+    timestamp_ist = format_ist_now()
+    safe_details = _redact_secrets(details or "").strip()
+    model_str = model or DEFAULT_NIM_MODEL
+    story_list = items or []
+
+    if is_success:
+        noun = "story" if added == 1 else "stories"
+        subject = f"[N DROP] {track_label}: added {added} {noun} ({ist_today_iso()})"
+        plain_lines = [
+            "N DROP Hourly Curation Report — SUCCEEDED",
+            "",
+            f"Track:       {track_label} ({norm_track})",
+            f"Time (IST):  {timestamp_ist}",
+            f"Model:       {model_str}",
+            f"Added:       {added} (Today total for track: {today_count})",
+            "",
+        ]
+        if story_list:
+            plain_lines.append("Published Stories:")
+            for it in story_list:
+                plain_lines.append(f"- [{it.get('priority', 50)}] {it.get('topic', '')}: {it.get('title', '')}")
+                plain_lines.append(f"  https://n-drop.vercel.app/entry/{it.get('id', '')}")
+        plain_lines.extend(["", "Open N DROP: https://n-drop.vercel.app"])
+        text_body = "\n".join(plain_lines)
+
+        rows_html = []
+        for it in story_list:
+            entry_url = f"https://n-drop.vercel.app/entry/{urllib.parse.quote(str(it.get('id', '')))}"
+            rows_html.append(
+                "<tr>"
+                "<td style='padding:12px 14px;border-bottom:1px solid #d5cab8;'>"
+                f"<div style='font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#760000;'>"
+                f"TOP PRIORITY {int(it.get('priority') or 50)} · {html.escape(str(it.get('topic') or ''))}"
+                "</div>"
+                f"<div style='margin-top:4px;font-size:15px;font-weight:700;color:#020202;line-height:1.35;'>"
+                f"<a href='{entry_url}' style='color:#020202;text-decoration:none;'>{html.escape(str(it.get('title') or ''))}</a>"
+                "</div>"
+                f"<div style='margin-top:6px;'>"
+                f"<a href='{entry_url}' style='font-size:11px;font-weight:700;letter-spacing:0.08em;color:#f85e34;text-decoration:none;'>READ STORY &rarr;</a>"
+                "</div>"
+                "</td>"
+                "</tr>"
+            )
+        items_block = (
+            "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' "
+            "style='margin-top:16px;background:#ffffff;border:1px solid #020202;'>"
+            + "".join(rows_html)
+            + "</table>"
+            if rows_html
+            else ""
+        )
+        badge_bg = "#760000"
+        status_label = f"SUCCEEDED · +{added} {noun.upper()}"
+        extra_block = items_block
+    else:
+        subject = f"[N DROP ALERT] {track_label} cron failed ({reason})"
+        text_body = (
+            "N DROP Hourly Curation Report — FAILED\n\n"
+            f"Track:       {track_label} ({norm_track})\n"
+            f"Time (IST):  {timestamp_ist}\n"
+            f"Model:       {model_str}\n"
+            f"Reason:      {reason}\n"
+            f"Details:     {safe_details or 'No additional details.'}\n\n"
+            "Open N DROP: https://n-drop.vercel.app\n"
+        )
+        badge_bg = "#b91c1c"
+        status_label = f"FAILED · {reason.upper()}"
+        extra_block = (
+            "<div style='margin-top:16px;padding:14px;background:#ffffff;border:1px solid #020202;'>"
+            "<div style='font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#760000;'>"
+            "DIAGNOSTIC DETAILS"
+            "</div>"
+            "<pre style='margin:8px 0 0;white-space:pre-wrap;word-break:break-word;font-family:Consolas,Monaco,monospace;font-size:12px;line-height:1.45;color:#020202;'>"
+            f"{html.escape(safe_details or 'No additional details.')}"
+            "</pre>"
+            "</div>"
+        )
+
+    html_body = (
+        "<!DOCTYPE html><html><body style='margin:0;padding:24px 12px;background:#e6dccb;font-family:Arial,Helvetica,sans-serif;color:#020202;'>"
+        "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='max-width:600px;margin:0 auto;border:2px solid #020202;background:#eee3d1;'>"
+        "<tr><td style='height:5px;background:#f85e34;font-size:0;line-height:0;'>&nbsp;</td></tr>"
+        "<tr><td style='padding:20px 22px;background:#760000;color:#eee3d1;'>"
+        "<div style='font-size:11px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:#f85e34;'>AUTOMATED CRON MONITOR</div>"
+        "<div style='margin-top:4px;font-size:24px;font-weight:800;letter-spacing:0.04em;'>N DROP</div>"
+        "</td></tr>"
+        "<tr><td style='padding:20px 22px;'>"
+        f"<span style='display:inline-block;padding:5px 10px;background:{badge_bg};color:#eee3d1;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;'>{html.escape(status_label)}</span>"
+        "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='margin-top:14px;border-top:1px solid #b8ab96;'>"
+        f"<tr><td style='padding:8px 0;font-size:12px;color:#5a4f42;width:120px;border-bottom:1px solid #d5cab8;'>TRACK</td><td style='padding:8px 0;font-size:13px;font-weight:700;border-bottom:1px solid #d5cab8;'>{html.escape(track_label)} ({html.escape(norm_track)})</td></tr>"
+        f"<tr><td style='padding:8px 0;font-size:12px;color:#5a4f42;border-bottom:1px solid #d5cab8;'>TIME (IST)</td><td style='padding:8px 0;font-size:13px;font-weight:700;border-bottom:1px solid #d5cab8;'>{html.escape(timestamp_ist)}</td></tr>"
+        f"<tr><td style='padding:8px 0;font-size:12px;color:#5a4f42;border-bottom:1px solid #d5cab8;'>MODEL</td><td style='padding:8px 0;font-size:13px;font-family:Consolas,monospace;border-bottom:1px solid #d5cab8;'>{html.escape(model_str)}</td></tr>"
+        + (
+            f"<tr><td style='padding:8px 0;font-size:12px;color:#5a4f42;border-bottom:1px solid #d5cab8;'>TODAY TOTAL</td><td style='padding:8px 0;font-size:13px;font-weight:700;border-bottom:1px solid #d5cab8;'>{today_count} stories in track</td></tr>"
+            if is_success
+            else ""
+        )
+        + "</table>"
+        + extra_block
+        + "<div style='margin-top:20px;'>"
+        "<a href='https://n-drop.vercel.app' style='display:inline-block;padding:10px 18px;background:#020202;color:#eee3d1;font-size:12px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;text-decoration:none;border:1px solid #020202;'>OPEN N DROP FEED &rarr;</a>"
+        "</div>"
+        "</td></tr>"
+        "</table></body></html>"
+    )
+    return subject, text_body, html_body
+
+
 def send_alert_email(
     subject: str,
     body: str,
     base_dir: Path | None = None,
+    html_body: str | None = None,
 ) -> tuple[bool, str]:
-    """Send a failure alert email via Resend API or SMTP (Gmail SSL). Never raises."""
+    """Send an alert email via Gmail SMTP SSL with Resend fallback. Never raises."""
     to_email = get_setting("ADMIN_EMAIL", base_dir) or get_setting("SMTP_EMAIL", base_dir)
     if not to_email:
         return False, "No ADMIN_EMAIL or SMTP_EMAIL configured"
@@ -920,19 +1095,22 @@ def send_alert_email(
     # Try SMTP first when both SMTP_EMAIL and SMTP_PASSWORD are set (works for any recipient without domain verification).
     smtp_email = get_setting("SMTP_EMAIL", base_dir)
     smtp_password = get_setting("SMTP_PASSWORD", base_dir)
+    smtp_err = ""
     if smtp_email and smtp_password:
         try:
             msg = EmailMessage()
             msg["Subject"] = subject
-            msg["From"] = smtp_email
+            msg["From"] = f"N DROP Alerts <{smtp_email}>"
             msg["To"] = to_email
             msg.set_content(body)
-            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=8) as server:
+            if html_body:
+                msg.add_alternative(html_body, subtype="html")
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=6) as server:
                 server.login(smtp_email, smtp_password)
                 server.send_message(msg)
             return True, "smtp"
         except Exception as exc:
-            smtp_err = str(exc)
+            smtp_err = _redact_secrets(str(exc))
             if not resend_key:
                 return False, f"smtp_error: {smtp_err}"
 
@@ -944,6 +1122,8 @@ def send_alert_email(
                 "subject": subject,
                 "text": body,
             }
+            if html_body:
+                payload["html"] = html_body
             req = urllib.request.Request(
                 "https://api.resend.com/emails",
                 data=json.dumps(payload).encode("utf-8"),
@@ -953,13 +1133,14 @@ def send_alert_email(
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=6) as resp:
                 if resp.status in (200, 201):
                     return True, "resend"
         except Exception as exc:
-            return False, f"resend_error: {exc}"
+            resend_err = _redact_secrets(str(exc))
+            return False, f"smtp_error={smtp_err}; resend_error={resend_err}" if smtp_err else f"resend_error={resend_err}"
 
-    return False, "No working email transport configured"
+    return False, f"smtp_error={smtp_err}" if smtp_err else "No working email transport configured"
 
 
 def _fetch_article_meta_summary(url: str, timeout: float = 1.8) -> str:
@@ -993,7 +1174,7 @@ def _fetch_article_meta_summary(url: str, timeout: float = 1.8) -> str:
         if sum(len(x) for x in para_texts) >= 1100:
             break
     if para_texts:
-        return " ".join(para_texts)[:1200]
+        return " ".join(para_texts)[:380]
     for pat in (
         r'<meta[^>]+(?:property|name)=["\'](?:og:description|twitter:description|description)["\'][^>]+content=["\']([^"\']+)["\']',
         r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:description|twitter:description|description)["\']',
@@ -1079,7 +1260,10 @@ def run_curation_batch(
 
     cap_bound = remaining_quota if remaining_quota is not None else batch_size
     effective_batch = max(1, min(batch_size, cap_bound, 10))
-    candidates, feed_errors = collect_candidates(existing_entries, feeds=feed_list)
+    candidate_limit = max(8, min(14, effective_batch * 4))
+    candidates, feed_errors = collect_candidates(
+        existing_entries, feeds=feed_list, max_candidates=candidate_limit
+    )
 
     if not candidates:
         return {
@@ -1095,18 +1279,23 @@ def run_curation_batch(
         }
 
     if norm_track == "movies":
-        _enrich_top_candidates(candidates, max_items=6)
+        _enrich_top_candidates(candidates, max_items=min(4, len(candidates)))
 
     already_today = [
         str(e.get("title") or "").strip()
         for e in existing_entries
         if e.get("date") == day_iso and e.get("title")
     ]
+    selected_model = (
+        model
+        or get_setting("NVIDIA_NIM_MODEL")
+        or TRACK_NIM_MODELS.get(norm_track, DEFAULT_NIM_MODEL)
+    ).strip()
     raw_curated, used_model = call_nvidia_nim(
         api_key=api_key,
         candidates=candidates,
         batch_size=effective_batch,
-        model=model,
+        model=selected_model,
         interests=track_interests,
         endpoint=endpoint,
         already_covered_titles=already_today,

@@ -99,7 +99,7 @@ graph TD
         App --> WriteAPI
         App --> Proxy["SSRF-Hardened Preview Proxy (/api/preview-image)"]
         CronRoutes --> Curator["News Curator Engine (news_curator.py)"]
-        Curator -->|"Nemotron 3.5 -> Laguna Fallback"| NIM["NVIDIA NIM Inference API"]
+        Curator -->|"Nemotron 3.5 Lightning 30B A3B"| NIM["NVIDIA NIM Inference API"]
         Curator -->|"Success / Failure Alerts"| Mailer["Gmail SMTP (465) + Resend Fallback"]
     end
 
@@ -124,7 +124,7 @@ N DROP splits news collection into three isolated cron tracks so each domain sta
 | 🧹 **Dedupe Cleanup** | `/api/cron/dedupe` | `CRON_SECRET` | Removes past exact/near-duplicate rows (`?dry_run=1` supported) |
 
 - **Deduplication Engine:** Normalizes publisher URLs (`utm_*` stripped), runs title token-overlap checks against stored entries, and injects `already_covered_titles` into the LLM curation prompt.
-- **Timeout & Rate-Limit Resilience:** Targets `nvidia/nemotron-3.5-lightning-30b-a3b` with fallback to `poolside/laguna-xs-2.1` and automatic `Retry-After` handling on HTTP `429`.
+- **Timeout & Rate-Limit Resilience:** Uses `nvidia/nemotron-3.5-lightning-30b-a3b` across all three API tracks (`Technology`, `Movies`, `Other`) with compact pre-ranked candidate pools, `22s` NIM read timeout (`3s` RSS fetches), and `Retry-After` handling on HTTP `429`.
 - **Email Notifications:** Dispatches success and failure reports via Gmail SMTP (`smtp.gmail.com:465`, falling back to Resend) to `ADMIN_EMAIL`.
 
 ---
