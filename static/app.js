@@ -1,6 +1,5 @@
 const GEMINI_URL = "https://gemini.google.com/";
 const TECH_SUBTOPICS = ["AI Tools", "Newly Released AI Tools", "Other News"];
-const MOVIES_SUBTOPICS = ["Newly Released Movies", "News & Updates"];
 const previewImageCache = new Map();
 
 function loadEntryPreviewImage(url, wrapEl, imgEl) {
@@ -68,7 +67,6 @@ const notesFeedEl = document.getElementById("notesFeed");
 const searchInputEl = document.getElementById("searchInput");
 const navItemEls = document.querySelectorAll(".nav-item");
 const techSubbar = document.getElementById("techSubbar");
-const moviesSubbar = document.getElementById("moviesSubbar");
 const subnavItemEls = document.querySelectorAll(".subnav-item");
 
 const addNewsBtn = document.getElementById("addNewsBtn");
@@ -263,10 +261,6 @@ function renderFeed() {
         const sub = entry.subtopic || "Other News";
         if (sub !== activeSubtopic) return false;
       }
-      if (activeTopic === "Movies" && activeSubtopic !== "all") {
-        const sub = MOVIES_SUBTOPICS.includes(entry.subtopic) ? entry.subtopic : "News & Updates";
-        if (sub !== activeSubtopic) return false;
-      }
       if (!q) return true;
       return (
         entry.title.toLowerCase().includes(q) ||
@@ -377,100 +371,6 @@ function renderFeed() {
       const listEl = document.createElement("ul");
       listEl.className = "topic-list";
 
-function extractReleaseMeta(item) {
-  const combined = `${item.details || ""}\n${item.description || ""}`;
-  const pickField = (pattern) => {
-    const m = combined.match(pattern);
-    return m ? m[1].trim() : "";
-  };
-  const releaseDate =
-    pickField(/(?:^|\n)\s*[-*•]?\s*Release\s*Date\s*:\s*(.+)/i) ||
-    (item.date
-      ? new Date(`${item.date}T00:00:00`).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        })
-      : "—");
-  const languages =
-    pickField(/(?:^|\n)\s*[-*•]?\s*Languages?\s*:\s*(.+)/i) || "—";
-  const platform =
-    pickField(/(?:^|\n)\s*[-*•]?\s*(?:Platform|Where\s*to\s*Watch|Format)\s*:\s*(.+)/i) || "—";
-  return { releaseDate, languages, platform };
-}
-
-function buildMovieReleaseList(items) {
-  const wrap = document.createElement("div");
-  wrap.className = "release-table-wrap";
-
-  const table = document.createElement("table");
-  table.className = "release-table";
-  table.innerHTML = `
-    <thead>
-      <tr>
-        <th>MOVIE</th>
-        <th>RELEASE DATE</th>
-        <th>LANGUAGES</th>
-        <th>PLATFORM</th>
-        <th>LINK</th>
-      </tr>
-    </thead>
-    <tbody></tbody>
-  `;
-  const tbody = table.querySelector("tbody");
-
-  for (const item of items) {
-    const { releaseDate, languages, platform } = extractReleaseMeta(item);
-    const tr = document.createElement("tr");
-
-    const tdName = document.createElement("td");
-    tdName.setAttribute("data-label", "MOVIE");
-    const nameLink = document.createElement("a");
-    nameLink.className = "release-name-link";
-    nameLink.href = `/entry/${encodeURIComponent(item.id)}`;
-    nameLink.textContent = item.title;
-    tdName.appendChild(nameLink);
-    if (item.description) {
-      const miniDesc = document.createElement("div");
-      miniDesc.className = "release-mini-desc";
-      miniDesc.textContent = item.description;
-      tdName.appendChild(miniDesc);
-    }
-
-    const tdDate = document.createElement("td");
-    tdDate.setAttribute("data-label", "RELEASE DATE");
-    tdDate.textContent = releaseDate;
-
-    const tdLang = document.createElement("td");
-    tdLang.setAttribute("data-label", "LANGUAGES");
-    tdLang.textContent = languages;
-
-    const tdPlat = document.createElement("td");
-    tdPlat.setAttribute("data-label", "PLATFORM");
-    tdPlat.textContent = platform;
-
-    const tdLink = document.createElement("td");
-    tdLink.setAttribute("data-label", "LINK");
-    if (item.link && item.link.trim()) {
-      const ext = document.createElement("a");
-      ext.className = "entry-link";
-      ext.href = item.link.trim();
-      ext.target = "_blank";
-      ext.rel = "noopener noreferrer";
-      ext.textContent = "SOURCE";
-      tdLink.appendChild(ext);
-    } else {
-      tdLink.textContent = "—";
-    }
-
-    tr.append(tdName, tdDate, tdLang, tdPlat, tdLink);
-    tbody.appendChild(tr);
-  }
-
-  wrap.appendChild(table);
-  return wrap;
-}
-
       if (topic === "Technology") {
         const subGroups = new Map();
         TECH_SUBTOPICS.forEach((s) => subGroups.set(s, []));
@@ -486,30 +386,6 @@ function buildMovieReleaseList(items) {
           listEl.appendChild(subHeader);
           for (const item of subItems) {
             listEl.appendChild(buildEntryElement(item));
-          }
-        }
-      } else if (topic === "Movies") {
-        const subGroups = new Map();
-        MOVIES_SUBTOPICS.forEach((s) => subGroups.set(s, []));
-        for (const item of items) {
-          const sub = MOVIES_SUBTOPICS.includes(item.subtopic) ? item.subtopic : "News & Updates";
-          subGroups.get(sub).push(item);
-        }
-        for (const [subName, subItems] of subGroups.entries()) {
-          if (subItems.length === 0) continue;
-          const subHeader = document.createElement("li");
-          subHeader.className = "subtopic-header";
-          subHeader.textContent = subName;
-          listEl.appendChild(subHeader);
-          if (subName === "Newly Released Movies") {
-            const tableLi = document.createElement("li");
-            tableLi.className = "release-list-item";
-            tableLi.appendChild(buildMovieReleaseList(subItems));
-            listEl.appendChild(tableLi);
-          } else {
-            for (const item of subItems) {
-              listEl.appendChild(buildEntryElement(item));
-            }
           }
         }
       } else {
@@ -764,7 +640,6 @@ navItemEls.forEach((btn) => {
       b.setAttribute("aria-selected", String(active));
     });
     if (techSubbar) techSubbar.classList.toggle("hidden", activeTopic !== "Technology");
-    if (moviesSubbar) moviesSubbar.classList.toggle("hidden", activeTopic !== "Movies");
     subnavItemEls.forEach((s) => {
       const isAll = s.dataset.subtopic === "all";
       s.classList.toggle("active", isAll);
@@ -775,7 +650,6 @@ navItemEls.forEach((btn) => {
 });
 
 if (techSubbar) techSubbar.classList.toggle("hidden", activeTopic !== "Technology");
-if (moviesSubbar) moviesSubbar.classList.toggle("hidden", activeTopic !== "Movies");
 
 subnavItemEls.forEach((btn) => {
   const isInitialSub = btn.dataset.subtopic === activeSubtopic;
