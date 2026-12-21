@@ -120,20 +120,26 @@ Tone & writing rules:
 - Direct facts only. No hype, no fluff, no emojis, no intro/outro.
 
 Output format rules (STRICT):
-Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
+Return ONLY a valid JSON object matching this exact schema (no markdown fences, no commentary):
 {{
-  "id": integer (EXACT candidate 'id' number copied from the input object),
-  "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
-  "topic": "Movies",
-  "subtopic": "",
-  "priority": integer from 1 to 100 (90-100 = Telugu cinema / Tollywood major news; 78-89 = Hollywood / global major film news; 55-77 = Hindi / Bollywood or minor industry updates),
-  "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (NEVER start a second line/element outside quotes for IMPORTANT POINTS). Part 1: 1 short paragraph (2-3 crisp sentences) explaining the movie update in simple English (85-90%) with light Tenglish (10-15%). Part 2: 'IMPORTANT POINTS:' followed by 2 to 3 short bullet points (each on a new line starting with '- ')."
+  "items": [
+    {{
+      "id": integer (EXACT candidate 'id' number copied from the input object),
+      "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
+      "topic": "Movies",
+      "subtopic": "",
+      "priority": integer from 1 to 100 (90-100 = Telugu cinema / Tollywood major news; 78-89 = Hollywood / global major film news; 55-77 = Hindi / Bollywood or minor industry updates),
+      "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
+      "details": "1 short paragraph (2-3 crisp sentences) explaining the movie update in simple English (85-90%) with light Tenglish (10-15%). Do NOT include IMPORTANT POINTS inside this string.",
+      "points": ["Short key point 1", "Short key point 2", "Short key point 3"]
+    }}
+  ]
 }}
 
 Strict rules:
+- Return up to {batch_size} items inside "items", sorted from highest priority to lowest priority.
 - ALWAYS use topic "Movies" and subtopic "".
-- Sort the returned JSON array from highest priority to lowest priority.
+- "points" MUST contain 2 to 3 short, direct bullet takeaway strings (no leading '-' or 'Point 1').
 - Prefer breadth across distinct movies/stories (do not pick 2 articles covering the exact same film event).
 - Skip any item based only on X/Twitter, Instagram, or social-media rumours/fan posts.
 - ONLY state facts (release dates, cast, directors, OTT platforms, box-office numbers) explicitly present in the candidate title/summary. Never guess or invent missing details.
@@ -162,20 +168,26 @@ Tone & writing rules:
 - Direct facts only. No hype, no fluff, no emojis, no intro/outro, no robotic corporate tone.
 
 Output format rules (STRICT):
-Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
+Return ONLY a valid JSON object matching this exact schema (no markdown fences, no commentary):
 {{
-  "id": integer (EXACT candidate 'id' number copied from the input object),
-  "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
-  "topic": "World" | "Business" | "General",
-  "subtopic": "",
-  "priority": integer from 1 to 100 (90-100 = biggest India/world/economy headline of the day; 75-89 = major policy/business/science story; 55-74 = solid general awareness story),
-  "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (never split IMPORTANT POINTS out of the details string). Part 1: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Part 2: start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story."
+  "items": [
+    {{
+      "id": integer (EXACT candidate 'id' number copied from the input object),
+      "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
+      "topic": "World" | "Business" | "General",
+      "subtopic": "",
+      "priority": integer from 1 to 100 (90-100 = biggest India/world/economy headline of the day; 75-89 = major policy/business/science story; 55-74 = solid general awareness story),
+      "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
+      "details": "1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Do NOT include IMPORTANT POINTS inside this string.",
+      "points": ["Short key point 1", "Short key point 2", "Short key point 3"]
+    }}
+  ]
 }}
 
 Strict rules:
+- Return up to {batch_size} items inside "items", sorted from highest priority to lowest priority.
 - ONLY use topic "World", "Business", or "General" (NEVER "Technology").
-- Sort the returned JSON array from highest priority to lowest priority.
+- "points" MUST contain 2 to 3 short, direct bullet takeaway strings (no leading '-' or 'Point 1').
 - Prefer breadth across distinct major stories (do not pick 2 articles covering the exact same event).
 - NEVER use emojis anywhere.
 - NEVER use Telugu Unicode script; Tenglish must use English letters only.
@@ -203,19 +215,25 @@ Tone & writing rules:
 - Direct facts only. No hype, no fluff, no emojis, no intro/outro, no robotic corporate tone.
 
 Output format rules (STRICT):
-Return ONLY a valid JSON array of up to {batch_size} objects (no markdown fences, no commentary). Each object MUST match:
+Return ONLY a valid JSON object matching this exact schema (no markdown fences, no commentary):
 {{
-  "id": integer (EXACT candidate 'id' number copied from the input object),
-  "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
-  "topic": "World" | "Technology" | "Business" | "General",
-  "subtopic": "AI Tools" | "Newly Released AI Tools" | "Other News" (REQUIRED when topic is "Technology"; "" otherwise),
-  "priority": integer from 1 to 100 (90-100 = biggest breaking AI model/tool/India milestone of the day; 75-89 = strong dev/open-weight/research release; 55-74 = useful engineering/startup/world story),
-  "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
-  "details": "Keep both parts inside THIS ONE single JSON string separated by \\n\\n (never split IMPORTANT POINTS out of the details string). Part 1: 1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Part 2: start with 'IMPORTANT POINTS:' followed by 2 to 3 concise bullet points (each on a new line starting with '- ') covering the key facts about the story. Do NOT include any STUDY SPARK section."
+  "items": [
+    {{
+      "id": integer (EXACT candidate 'id' number copied from the input object),
+      "title": "Short, punchy English headline (max 82 chars, NO emojis, NO person's personal name)",
+      "topic": "World" | "Technology" | "Business" | "General",
+      "subtopic": "AI Tools" | "Newly Released AI Tools" | "Other News" (REQUIRED when topic is "Technology"; "" otherwise),
+      "priority": integer from 1 to 100 (90-100 = biggest breaking AI model/tool/India milestone of the day; 75-89 = strong dev/open-weight/research release; 55-74 = useful engineering/startup/world story),
+      "description": "1-2 crisp lines — mostly English with a light Tenglish punch, covering what happened and why it matters.",
+      "details": "1-2 short, easy-to-understand paragraphs explaining what happened and why it matters in crisp English (85-90%) with light natural Tenglish (10-15%). Do NOT include IMPORTANT POINTS or STUDY SPARK inside this string.",
+      "points": ["Short key point 1", "Short key point 2", "Short key point 3"]
+    }}
+  ]
 }}
 
 Strict rules:
-- Sort the returned JSON array from highest priority to lowest priority.
+- Return up to {batch_size} items inside "items", sorted from highest priority to lowest priority.
+- "points" MUST contain 2 to 3 short, direct bullet takeaway strings (no leading '-' or 'Point 1').
 - Prefer breadth across major stories (do not pick 2 articles covering the exact same event).
 - NEVER use emojis anywhere.
 - NEVER use Telugu Unicode script; Tenglish must use English letters only.
@@ -611,14 +629,63 @@ def collect_candidates(
     return deduped, errors
 
 
+_NIM_ITEMS_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "ndrop_news_batch",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "integer"},
+                            "title": {"type": "string"},
+                            "topic": {"type": "string"},
+                            "subtopic": {"type": "string"},
+                            "priority": {"type": "integer"},
+                            "description": {"type": "string"},
+                            "details": {"type": "string"},
+                            "points": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                        },
+                        "required": [
+                            "id",
+                            "title",
+                            "topic",
+                            "subtopic",
+                            "priority",
+                            "description",
+                            "details",
+                            "points",
+                        ],
+                        "additionalProperties": False,
+                    },
+                }
+            },
+            "required": ["items"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
 def _repair_orphan_details_points(cleaned_json: str) -> str:
-    """Merge an orphan 'IMPORTANT POINTS:...' string split out of 'details' by an LLM back into 'details'."""
-    return re.sub(
-        r'("details"\s*:\s*"(?:[^"\\]|\\.)*")\s*,\s*"((?:IMPORTANT|KEY)\s+POINTS:[^"\\]*(?:\\.[^"\\]*)*)"(?=\s*,)',
+    """Repair common LLM JSON mistakes (orphan IMPORTANT POINTS string before ',' or '}', trailing commas)."""
+    repaired = re.sub(
+        r'("details"\s*:\s*"(?:[^"\\]|\\.)*")\s*,\s*"((?:IMPORTANT|KEY)\s+POINTS:[^"\\]*(?:\\.[^"\\]*)*)"(?=\s*[,}])',
         lambda m: f'{m.group(1)[:-1]}\\n\\n{m.group(2)}"',
         cleaned_json,
         flags=re.IGNORECASE,
     )
+    # Remove trailing commas before } or ] (common minor JSON error).
+    repaired = re.sub(r",(\s*[}\]])", r"\1", repaired)
+    return repaired
 
 
 def _strip_model_wrappers(raw_text: str) -> str:
@@ -728,9 +795,9 @@ def call_nvidia_nim(
         f"{covered_block}"
         f"Pick up to {batch_size} highest-priority remaining stories by integer 'id' "
         f"and rank them by priority (1-100). Write direct facts in crisp English (85-90%) with light "
-        f"Telangana/Andhra Tenglish (10-15%, English letters only). End every item's details with "
-        f"'IMPORTANT POINTS:' followed by 2-3 '- ' bullet points (NO 'STUDY SPARK'). "
-        f"Use single quotes inside text strings; never put unescaped double quotes inside JSON values:\n"
+        f"Telangana/Andhra Tenglish (10-15%, English letters only). Put the narrative summary in 'details' "
+        f"and put 2-3 concise bullet takeaways in the 'points' array (NO 'STUDY SPARK'). "
+        f"Return JSON object with key 'items':\n"
         f"{json.dumps(compact_candidates, ensure_ascii=False)}"
     )
 
@@ -739,6 +806,7 @@ def call_nvidia_nim(
     max_retry_after: int | None = None
     total_slept = 0.0
     call_started = time.monotonic()
+    response_format_mode = "json_schema"
 
     for idx_model, candidate_model in enumerate(attempts):
         elapsed_total = time.monotonic() - call_started
@@ -759,6 +827,10 @@ def call_nvidia_nim(
             "max_tokens": min(1200, max(500, batch_size * 300)),
             "stream": True,
         }
+        if response_format_mode == "json_schema":
+            payload["response_format"] = _NIM_ITEMS_RESPONSE_FORMAT
+        elif response_format_mode == "json_object":
+            payload["response_format"] = {"type": "json_object"}
         if any(tag in candidate_model.lower() for tag in ("qwen", "nemotron", "glm", "minimax")):
             payload["chat_template_kwargs"] = {"enable_thinking": False}
         req = urllib.request.Request(
@@ -790,6 +862,9 @@ def call_nvidia_nim(
                     if pause > 0:
                         time.sleep(pause)
                         total_slept += pause
+                continue
+            if err.code in (400, 422) and response_format_mode == "json_schema":
+                response_format_mode = "json_object"
                 continue
             if err.code in (400, 404, 410, 422, 500, 502, 503):
                 continue
@@ -935,6 +1010,23 @@ def normalize_curated_entries(
 
         description = sanitize_text(str(item.get("description") or matched_candidate.get("summary") or ""))
         details = sanitize_multiline(str(item.get("details") or ""))
+        raw_points = item.get("points")
+        if isinstance(raw_points, list) and not re.search(
+            r"(?:IMPORTANT|KEY)\s+POINTS|HIGHLIGHTS", details, flags=re.IGNORECASE
+        ):
+            clean_points = []
+            for rp in raw_points:
+                cleaned_pt = re.sub(
+                    r"^(?:[-*•]\s*|\d+[.)]\s*|point\s*\d+\s*[:.)\-]\s*)+",
+                    "",
+                    sanitize_text(str(rp or "")),
+                    flags=re.IGNORECASE,
+                ).strip()
+                if cleaned_pt:
+                    clean_points.append(cleaned_pt)
+            if clean_points:
+                bullets = "\n".join(f"- {pt}" for pt in clean_points[:3])
+                details = f"{details}\n\nIMPORTANT POINTS:\n{bullets}" if details else f"IMPORTANT POINTS:\n{bullets}"
 
         cleaned_items.append(
             {
